@@ -217,7 +217,9 @@ pub fn run() {
         .expect("error while building DB MCP Desktop");
 
     app.run(move |app, event| match event {
-        RunEvent::ExitRequested { api, .. } => {
+        RunEvent::ExitRequested { api, code, .. }
+            if code != Some(tauri::RESTART_EXIT_CODE) =>
+        {
             if run_shutdown
                 .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
                 .is_ok()
@@ -230,6 +232,10 @@ pub fn run() {
                 });
             }
         }
+        // Let Tauri handle restart requests from the updater's `relaunch()` call.
+        // The backend has already been stopped by `prepare_app_update`; routing
+        // this through the normal exit handler can turn a restart into a plain exit.
+        RunEvent::ExitRequested { .. } => {}
         RunEvent::Exit => {
             if let Some(state) = app.try_state::<Arc<Mutex<Option<supervisor::Supervisor>>>>() {
                 if let Ok(mut supervisor_state) = state.try_lock() {
