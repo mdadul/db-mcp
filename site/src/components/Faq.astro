@@ -15,7 +15,17 @@ import { faqs } from "../data/site";
             <span>{f.q}</span>
             <span class="plus" aria-hidden="true" />
           </summary>
-          <p>{f.a}</p>
+          <div class="answer">
+            <p>{f.a}</p>
+            {f.steps && (
+              <ol>
+                {f.steps.map((step) => (
+                  <li>{step}</li>
+                ))}
+              </ol>
+            )}
+            {f.link && <a href={f.link.href}>{f.link.label}</a>}
+          </div>
         </details>
       ))}
     </div>
@@ -74,10 +84,32 @@ import { faqs } from "../data/site";
   details[open] .plus::after {
     transform: rotate(0deg);
   }
-  p {
-    margin: 0;
+  .answer {
     padding: 0 40px 24px 4px;
     color: var(--fg-2);
     font-size: 16px;
+  }
+  p {
+    margin: 0;
+  }
+  ol {
+    margin: 12px 0;
+    padding-left: 22px;
+  }
+  li + li {
+    margin-top: 6px;
+  }
+  .answer a {
+    color: var(--cyan);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .answer a:hover {
+    color: var(--fg);
+  }
+  @media (max-width: 640px) {
+    .answer {
+      padding-right: 4px;
+    }
   }
 </style>

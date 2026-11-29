@@ -496,8 +496,17 @@ import { REPO, RELEASES } from "../data/site";
     }
   }
   @media (max-width: 640px) {
+    .hero {
+      margin-top: -100px;
+      padding-top: 148px;
+      padding-bottom: 72px;
+    }
     .pill {
       font-size: 12px;
+      max-width: 100%;
+    }
+    .pill > span:not(.pill-tag) {
+      white-space: nowrap;
     }
     .pill :global(svg) {
       display: none;
@@ -506,12 +515,42 @@ import { REPO, RELEASES } from "../data/site";
       display: none;
     }
     .session {
-      padding: 18px;
+      padding: 14px;
       font-size: 12px;
+    }
+    .stage {
+      margin-top: 48px;
     }
     .user,
     .answer {
       font-size: 14px;
+    }
+  }
+  @media (max-width: 380px) {
+    h1 {
+      font-size: clamp(36px, 10vw, 40px);
+    }
+    .pill {
+      gap: 7px;
+    }
+    .pill-tag {
+      padding-right: 8px;
+      padding-left: 8px;
+    }
+    .pill {
+      gap: 7px;
+      padding-right: 9px;
+    }
+    .pill > span:not(.pill-tag) {
+      font-size: 11px;
+    }
+    .cta .btn {
+      width: 100%;
+      justify-content: center;
+    }
+    .meta {
+      gap: 12px;
+      font-size: 13px;
     }
   }
 </style>

@@ -1,5 +1,6 @@
 export const REPO = "https://github.com/mdadul/db-mcp";
 export const RELEASES = `${REPO}/releases/latest`;
+export const INSTALL = "/install";
 export const ISSUES = `${REPO}/issues`;
 export const MCP_URL = "http://127.0.0.1:4080/mcp";
 
@@ -76,7 +77,14 @@ export const setupTabs = [
   },
 ];
 
-export const faqs = [
+interface FaqItem {
+  q: string;
+  a: string;
+  link?: { href: string; label: string };
+  steps?: string[];
+}
+
+export const faqs: FaqItem[] = [
   {
     q: "Is my data sent anywhere?",
     a: "Not by DB MCP. It runs on your computer, the MCP endpoint binds to 127.0.0.1 only, and there is no account, cloud service or telemetry. Query results go to the AI client you connected, which handles them like anything else you share with it.",
@@ -95,7 +103,14 @@ export const faqs = [
   },
   {
     q: "Why does my OS warn me on first launch?",
-    a: "Builds are not code-signed yet. On macOS, Control-click the app and choose Open. On Windows, click More info, then Run anyway. Full steps are in the README.",
+    a: "Current macOS builds are not signed with an Apple Developer ID or notarized, so Gatekeeper may block the first launch. Download only from the official releases page. On Windows, if SmartScreen warns you, choose More info, then Run anyway.",
+    link: { href: INSTALL, label: "See the full installation guide" },
+    steps: [
+      "Choose the DMG for your Mac: Apple silicon or Intel.",
+      "Open the DMG, drag DB MCP.app into Applications, then eject the DMG. Launch DB MCP from Applications.",
+      "If macOS blocks it, dismiss the warning. Open System Settings → Privacy & Security and scroll to the Security section.",
+      "Choose Open Anyway next to the DB MCP message, then confirm Open in the next prompt.",
+    ],
   },
   {
     q: "Does the MCP endpoint require authentication?",

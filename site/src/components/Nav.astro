@@ -1,8 +1,9 @@
 ---
 import Icon from "./Icon.astro";
-import { REPO, RELEASES } from "../data/site";
+import { INSTALL, REPO, RELEASES } from "../data/site";
 
 const links = [
+  { href: INSTALL, label: "Install" },
   { href: "#compare", label: "Why" },
   { href: "#features", label: "Features" },
   { href: "#how", label: "How it works" },
@@ -10,17 +11,19 @@ const links = [
   { href: "#security", label: "Security" },
   { href: "#faq", label: "FAQ" },
 ];
+const onInstallPage = Astro.url.pathname === "/install";
+const homeHref = (href: string) => (onInstallPage ? `/${href}` : href);
 ---
 
 <header class="nav" data-nav>
   <div class="container nav-inner">
-    <a class="brand" href="#top" aria-label="DB MCP home">
+    <a class="brand" href={homeHref("#top")} aria-label="DB MCP home">
       <img src="/logo-small.svg" alt="" width="28" height="28" />
       <span>DB MCP</span>
     </a>
     <nav class="nav-links" aria-label="Primary">
       {links.map((l) => (
-        <a href={l.href}>{l.label}</a>
+        <a href={l.href.startsWith("#") ? homeHref(l.href) : l.href}>{l.label}</a>
       ))}
     </nav>
     <div class="nav-actions">
@@ -33,9 +36,62 @@ const links = [
         <Icon name="download" size={16} />
         <span>Download</span>
       </a>
+      <button
+        class="menu-toggle"
+        type="button"
+        aria-label="Open navigation menu"
+        aria-haspopup="dialog"
+        aria-controls="nav-drawer"
+        data-menu-open
+      >
+        <Icon name="menu" size={20} />
+      </button>
     </div>
   </div>
+  <dialog class="nav-drawer" id="nav-drawer" aria-labelledby="drawer-title" data-menu-drawer>
+    <div class="drawer-head">
+      <span id="drawer-title">Menu</span>
+      <button class="drawer-close" type="button" aria-label="Close navigation menu" data-menu-close>
+        <Icon name="close" size={20} />
+      </button>
+    </div>
+    <nav class="drawer-links" aria-label="Mobile primary">
+      {links.map((link) => (
+        <a href={link.href.startsWith("#") ? homeHref(link.href) : link.href} data-menu-link>
+          {link.label}
+          <Icon name="arrow" size={16} />
+        </a>
+      ))}
+    </nav>
+    <div class="drawer-actions">
+      <a class="btn btn-primary" href={RELEASES}>
+        <Icon name="download" size={18} />
+        <span>Download DB MCP</span>
+      </a>
+      <a class="btn btn-ghost" href={REPO} target="_blank" rel="noopener">
+        <Icon name="github" size={18} />
+        <span>View on GitHub</span>
+      </a>
+    </div>
+  </dialog>
 </header>
+
+<script>
+  const drawer = document.querySelector<HTMLDialogElement>("[data-menu-drawer]");
+  const openButton = document.querySelector<HTMLButtonElement>("[data-menu-open]");
+  const closeButton = document.querySelector<HTMLButtonElement>("[data-menu-close]");
+
+  if (drawer && openButton && closeButton) {
+    openButton.addEventListener("click", () => drawer.showModal());
+    closeButton.addEventListener("click", () => drawer.close());
+    drawer.addEventListener("click", (event) => {
+      if (event.target === drawer) drawer.close();
+    });
+    drawer.querySelectorAll<HTMLAnchorElement>("[data-menu-link]").forEach((link) => {
+      link.addEventListener("click", () => drawer.close());
+    });
+  }
+</script>
 
 <style>
   .nav {
@@ -63,7 +119,9 @@ const links = [
   .brand {
     display: flex;
     align-items: center;
+    flex: none;
     gap: 10px;
+    white-space: nowrap;
     font-weight: 700;
     letter-spacing: -0.01em;
   }
@@ -88,6 +146,92 @@ const links = [
     display: flex;
     align-items: center;
     gap: 10px;
+  }
+  .menu-toggle,
+  .drawer-close {
+    display: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--fg);
+    cursor: pointer;
+  }
+  .menu-toggle:hover,
+  .drawer-close:hover {
+    background: rgba(255, 255, 255, 0.09);
+  }
+  .nav-drawer {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(88vw, 380px);
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 24px;
+    border: 0;
+    border-left: 1px solid var(--line-strong);
+    background: var(--bg-2);
+    color: var(--fg);
+  }
+  .nav-drawer[open] {
+    animation: drawer-in 0.22s ease-out both;
+  }
+  .nav-drawer::backdrop {
+    background: rgba(0, 0, 0, 0.62);
+    backdrop-filter: blur(3px);
+  }
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 28px;
+    font-size: 17px;
+    font-weight: 650;
+  }
+  .drawer-close {
+    display: grid;
+  }
+  .drawer-links {
+    display: grid;
+    border-top: 1px solid var(--line);
+  }
+  .drawer-links a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 4px;
+    border-bottom: 1px solid var(--line);
+    color: var(--fg-2);
+    font-size: 16px;
+  }
+  .drawer-links a:hover {
+    color: var(--fg);
+  }
+  .drawer-links :global(svg) {
+    color: var(--mut);
+  }
+  .drawer-actions {
+    display: grid;
+    gap: 10px;
+    margin-top: 28px;
+  }
+  .drawer-actions .btn {
+    justify-content: center;
+  }
+  @keyframes drawer-in {
+    from {
+      opacity: 0;
+      transform: translateX(24px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
   }
   .gh {
     display: inline-flex;
@@ -118,10 +262,43 @@ const links = [
     .nav-links {
       display: none;
     }
+    .menu-toggle {
+      display: grid;
+    }
   }
   @media (max-width: 420px) {
     .gh-label {
       display: none;
+    }
+    .gh-count {
+      display: none;
+    }
+  }
+  @media (max-width: 420px) {
+    .gh {
+      padding: 0 10px;
+    }
+    .nav-inner {
+      gap: 10px;
+    }
+    .nav-actions {
+      gap: 7px;
+    }
+    .nav-inner .btn-sm {
+      padding: 0 10px;
+    }
+    .nav-drawer {
+      padding: 20px;
+    }
+  }
+  @media (max-width: 360px) {
+    .nav-actions > .gh {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nav-drawer[open] {
+      animation: none;
     }
   }
 </style>

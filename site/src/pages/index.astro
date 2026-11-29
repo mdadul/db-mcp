@@ -43,20 +43,6 @@ import Footer from "../components/Footer.astro";
   onScroll();
   window.addEventListener("scroll", onScroll, { passive: true });
 
-  // Fade sections in as they enter the viewport.
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) {
-        if (e.isIntersecting) {
-          e.target.classList.add("in");
-          io.unobserve(e.target);
-        }
-      }
-    },
-    { rootMargin: "0px 0px -8% 0px" },
-  );
-  document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
-
   // Spotlight that follows the pointer on feature cards.
   document.querySelectorAll<HTMLElement>(".bento > .card").forEach((card) => {
     card.addEventListener("pointermove", (e) => {

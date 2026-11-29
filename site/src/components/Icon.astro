@@ -9,6 +9,8 @@ const { name, size = 20, class: className } = Astro.props;
 // Stroke icons (24x24 grid, lucide-style).
 const stroke: Record<string, string> = {
   download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+  menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+  close: '<path d="m18 6-12 12"/><path d="m6 6 12 12"/>',
   arrow: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
   check: '<path d="m5 12 5 5 9-10"/>',

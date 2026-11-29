@@ -1,24 +1,28 @@
 ---
 import Icon from "./Icon.astro";
-import { REPO, ISSUES, RELEASES } from "../data/site";
+import { INSTALL, REPO, ISSUES, RELEASES } from "../data/site";
+
+const onInstallPage = Astro.url.pathname === INSTALL;
+const homeHref = (href: string) => (onInstallPage ? `/${href}` : href);
 
 const cols = [
   {
     title: "Product",
     links: [
-      { href: "#features", label: "Features" },
-      { href: "#how", label: "How it works" },
-      { href: "#tools", label: "MCP tools" },
-      { href: "#security", label: "Security" },
+      { href: homeHref("#features"), label: "Features" },
+      { href: homeHref("#how"), label: "How it works" },
+      { href: homeHref("#tools"), label: "MCP tools" },
+      { href: homeHref("#security"), label: "Security" },
     ],
   },
   {
     title: "Get started",
     links: [
       { href: RELEASES, label: "Download" },
-      { href: "#setup", label: "Connect a client" },
+      { href: INSTALL, label: "Installation guide" },
+      { href: homeHref("#setup"), label: "Connect a client" },
       { href: `${REPO}#readme`, label: "Documentation" },
-      { href: "#faq", label: "FAQ" },
+      { href: homeHref("#faq"), label: "FAQ" },
     ],
   },
   {
@@ -57,7 +61,7 @@ const cols = [
 <footer class="footer">
   <div class="container grid">
     <div class="about">
-      <a class="brand" href="#top">
+      <a class="brand" href={homeHref("#top")}>
         <img src="/logo-small.svg" alt="" width="28" height="28" />
         <span>DB MCP</span>
       </a>
@@ -187,11 +191,18 @@ const cols = [
     color: var(--fg);
   }
   @media (max-width: 760px) {
+    .final {
+      padding: 80px 0 72px;
+    }
     .grid {
       grid-template-columns: 1fr 1fr;
+      gap: 28px 20px;
     }
     .about {
       grid-column: 1 / -1;
+    }
+    .bottom {
+      gap: 16px;
     }
   }
 </style>
