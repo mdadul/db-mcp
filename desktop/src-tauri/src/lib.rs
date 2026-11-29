@@ -217,9 +217,7 @@ pub fn run() {
         .expect("error while building DB MCP Desktop");
 
     app.run(move |app, event| match event {
-        RunEvent::ExitRequested { api, code, .. }
-            if code != Some(tauri::RESTART_EXIT_CODE) =>
-        {
+        RunEvent::ExitRequested { api, code, .. } if code != Some(tauri::RESTART_EXIT_CODE) => {
             if run_shutdown
                 .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
                 .is_ok()
