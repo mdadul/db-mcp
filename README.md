@@ -6,6 +6,17 @@
 
 DB MCP is a desktop application for macOS, Windows, and Linux. It stores connection details on your computer, runs the MCP server on loopback, and gives compatible AI clients a small set of schema and query tools.
 
+<table>
+  <tr>
+    <td>
+      <img width="1312" height="831" alt="image" src="https://github.com/user-attachments/assets/59e0c1e7-0aeb-4a73-9261-952047fb7a51" />
+    </td>
+    <td>
+      <img width="1312" height="831" alt="image" src="https://github.com/user-attachments/assets/7461cb84-d00a-499f-85b0-a105d1ab5a00" />
+    </td>
+  </tr>
+</table>
+
 [Download the latest release](https://github.com/mdadul/db-mcp/releases/latest) · [Report a bug](https://github.com/mdadul/db-mcp/issues/new) · [Read the security notes](#security)
 
 ## What it does
