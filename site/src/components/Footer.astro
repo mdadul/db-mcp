@@ -2,7 +2,7 @@
 import Icon from "./Icon.astro";
 import { INSTALL, REPO, ISSUES, RELEASES } from "../data/site";
 
-const onInstallPage = Astro.url.pathname === INSTALL;
+const onInstallPage = Astro.url.pathname.replace(/\/+$/, "") === INSTALL;
 const homeHref = (href: string) => (onInstallPage ? `/${href}` : href);
 
 const cols = [

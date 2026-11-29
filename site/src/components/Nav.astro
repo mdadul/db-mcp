@@ -11,7 +11,7 @@ const links = [
   { href: "#security", label: "Security" },
   { href: "#faq", label: "FAQ" },
 ];
-const onInstallPage = Astro.url.pathname === "/install";
+const onInstallPage = Astro.url.pathname.replace(/\/+$/, "") === INSTALL;
 const homeHref = (href: string) => (onInstallPage ? `/${href}` : href);
 ---
 
