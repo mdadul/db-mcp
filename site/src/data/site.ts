@@ -19,6 +19,7 @@ export const clients = [
   "VS Code",
   "Windsurf",
   "LM Studio",
+  "OpenCode",
 ];
 
 export const tools = [
@@ -66,6 +67,19 @@ export const setupTabs = [
     code: JSON.stringify({ mcpServers: { "db-mcp": { serverUrl: MCP_URL } } }, null, 2),
   },
   {
+    id: "opencode",
+    label: "OpenCode",
+    file: "~/.config/opencode/opencode.json",
+    code: JSON.stringify(
+      {
+        $schema: "https://opencode.ai/config.json",
+        mcp: { servers: { "db-mcp": { type: "remote", url: MCP_URL, oauth: false } } },
+      },
+      null,
+      2,
+    ),
+  },
+  {
     id: "claude-desktop",
     label: "Claude Desktop",
     file: "claude_desktop_config.json",
@@ -95,7 +109,7 @@ export const faqs: FaqItem[] = [
   },
   {
     q: "Which AI tools work with it?",
-    a: "Any client that speaks MCP over HTTP. The app writes the config for Claude Desktop, Cursor, VS Code, Windsurf and LM Studio, and shows a snippet for everything else, including Claude Code.",
+    a: "Any client that speaks MCP over HTTP. The app writes the config for Claude Desktop, Cursor, VS Code, Windsurf, LM Studio and OpenCode, and shows a snippet for everything else, including Claude Code.",
   },
   {
     q: "Is there a hosted or web version?",

@@ -50,7 +50,7 @@ The MCP endpoint defaults to `http://127.0.0.1:4080/mcp`. You can change the por
 
 ## Connect an MCP client
 
-DB MCP can write configuration for Claude Desktop, Cursor, VS Code, Windsurf, and LM Studio. The **AI Clients** page shows the configuration format for each client and provides snippets for other MCP clients.
+DB MCP can write configuration for Claude Desktop, Cursor, VS Code, Windsurf, LM Studio, and OpenCode. The **AI Clients** page shows the configuration format for each client and provides snippets for other MCP clients.
 
 ### Claude Code
 

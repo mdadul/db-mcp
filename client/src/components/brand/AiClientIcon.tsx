@@ -7,6 +7,7 @@ const AI_CLIENT_ICONS: Record<AiClientId, { src: string; label: string; monochro
   vscode: { src: "/ai-clients/vscode.svg", label: "VS Code", monochrome: false },
   windsurf: { src: "/ai-clients/windsurf.svg", label: "Windsurf", monochrome: true },
   "lm-studio": { src: "/ai-clients/lmstudio.svg", label: "LM Studio", monochrome: true },
+  opencode: { src: "/ai-clients/opencode.svg", label: "OpenCode", monochrome: true },
 };
 
 export function AiClientIcon({

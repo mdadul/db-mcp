@@ -111,7 +111,7 @@ interface AppSettings {
 Interface font scale: caption = `fontSize - 2`, secondary = `fontSize - 1`, body = `fontSize`, title = `fontSize + 3`, heading = `fontSize + 8`. Control height is at least `round(fontSize × 2.2)` and row height is at least `round(fontSize × 2)`, respecting the chosen density. Legacy settings without `uiFont` migrate font sizes 12→13, 13→14 and 14→15; saved modern values are not migrated again.
 
 interface AiClient {
-  id: "claude-desktop" | "claude-code" | "cursor" | "vscode" | "windsurf" | "lm-studio";
+  id: "claude-desktop" | "claude-code" | "cursor" | "vscode" | "windsurf" | "lm-studio" | "opencode";
   name: string;
   detected: boolean;        // app/config dir exists
   configured: boolean;      // config already contains our "db-mcp" server entry
@@ -163,6 +163,24 @@ MCP server entry written into AI-client configs uses the name `db-mcp` and URL
 ```
 (Claude Desktop only supports stdio in some versions; its snippet uses
 `npx -y mcp-remote http://127.0.0.1:4080/mcp`.)
+
+OpenCode uses `$XDG_CONFIG_HOME/opencode/opencode.json` when the non-empty
+`XDG_CONFIG_HOME` environment variable is set, otherwise
+`~/.config/opencode/opencode.json`, on macOS, Windows, and Linux. If
+`opencode.jsonc` exists, the installer selects it instead of `opencode.json`;
+the installer accepts strict JSON only, so comments or trailing commas make
+that file uneditable and the error suggests `opencode mcp add db-mcp --global
+--url <url>`. OpenCode's entry is nested at `mcp.servers.db-mcp`:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "db-mcp": { "type": "remote", "url": "http://127.0.0.1:4080/mcp", "oauth": false }
+    }
+  }
+}
+```
 
 ## Contract 3 — UI platform adapter
 

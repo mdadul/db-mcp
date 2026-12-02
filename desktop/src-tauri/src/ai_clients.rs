@@ -21,6 +21,8 @@ pub struct Env<'a> {
     pub home: &'a Path,
     /// mac: ~/Library/Application Support, win: %APPDATA% (Roaming), linux: ~/.config
     pub config_dir: &'a Path,
+    /// XDG config dir, independent of the platform-specific application config dir.
+    pub xdg_config_dir: &'a Path,
 }
 
 #[derive(Serialize, Debug, Clone)]
@@ -54,8 +56,10 @@ pub struct InstallResult {
 struct Target {
     id: &'static str,
     name: &'static str,
-    /// Top-level JSON key that holds the server map (`mcpServers` or `servers`).
-    key: &'static str,
+    /// JSON path to the server map (`mcpServers`, `servers`, or `mcp.servers`).
+    key_path: &'static [&'static str],
+    /// Optional CLI alternative shown for parse errors.
+    cli_hint: Option<&'static str>,
     auto_install: bool,
     config_path: PathBuf,
     detected: bool,
@@ -122,8 +126,8 @@ pub fn uninstall(env: &Env<'_>, id: &str) -> Result<InstallResult, String> {
     apply(plan(env, id, Op::Uninstall)?)
 }
 
-/// Resolves `(home, config_dir)` for the running app.
-pub fn env_paths(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf), String> {
+/// Resolves `(home, config_dir, xdg_config_dir)` for the running app.
+pub fn env_paths(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf, PathBuf), String> {
     let home = app
         .path()
         .home_dir()
@@ -135,7 +139,8 @@ pub fn env_paths(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf), String> {
     } else {
         non_empty_env("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"))
     };
-    Ok((home, config_dir))
+    let xdg_config_dir = non_empty_env("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+    Ok((home, config_dir, xdg_config_dir))
 }
 
 fn non_empty_env(name: &str) -> Option<PathBuf> {
@@ -156,12 +161,16 @@ fn targets(env: &Env<'_>) -> Vec<Target> {
     let lm_studio_dir = env.home.join(".lmstudio");
     let claude_code_json = env.home.join(".claude.json");
     let claude_code_dir = env.home.join(".claude");
+    let opencode_dir = env.xdg_config_dir.join("opencode");
+    let opencode_jsonc = opencode_dir.join("opencode.jsonc");
+    let opencode_json = opencode_dir.join("opencode.json");
 
     vec![
         Target {
             id: "claude-desktop",
             name: "Claude Desktop",
-            key: "mcpServers",
+            key_path: &["mcpServers"],
+            cli_hint: None,
             auto_install: true,
             detected: claude_app_dir.exists(),
             config_path: claude_app_dir.join("claude_desktop_config.json"),
@@ -169,7 +178,8 @@ fn targets(env: &Env<'_>) -> Vec<Target> {
         Target {
             id: "cursor",
             name: "Cursor",
-            key: "mcpServers",
+            key_path: &["mcpServers"],
+            cli_hint: None,
             auto_install: true,
             detected: cursor_dir.exists(),
             config_path: cursor_dir.join("mcp.json"),
@@ -177,7 +187,8 @@ fn targets(env: &Env<'_>) -> Vec<Target> {
         Target {
             id: "windsurf",
             name: "Windsurf",
-            key: "mcpServers",
+            key_path: &["mcpServers"],
+            cli_hint: None,
             auto_install: true,
             detected: windsurf_dir.exists(),
             config_path: windsurf_dir.join("mcp_config.json"),
@@ -185,7 +196,8 @@ fn targets(env: &Env<'_>) -> Vec<Target> {
         Target {
             id: "vscode",
             name: "VS Code",
-            key: "servers",
+            key_path: &["servers"],
+            cli_hint: None,
             auto_install: true,
             detected: vscode_user_dir.exists(),
             config_path: vscode_user_dir.join("mcp.json"),
@@ -193,7 +205,8 @@ fn targets(env: &Env<'_>) -> Vec<Target> {
         Target {
             id: "lm-studio",
             name: "LM Studio",
-            key: "mcpServers",
+            key_path: &["mcpServers"],
+            cli_hint: None,
             auto_install: true,
             detected: lm_studio_dir.exists(),
             config_path: lm_studio_dir.join("mcp.json"),
@@ -201,10 +214,24 @@ fn targets(env: &Env<'_>) -> Vec<Target> {
         Target {
             id: "claude-code",
             name: "Claude Code",
-            key: "mcpServers",
+            key_path: &["mcpServers"],
+            cli_hint: None,
             auto_install: false,
             detected: claude_code_json.exists() || claude_code_dir.exists(),
             config_path: claude_code_json,
+        },
+        Target {
+            id: "opencode",
+            name: "OpenCode",
+            key_path: &["mcp", "servers"],
+            cli_hint: Some("opencode mcp add db-mcp --global --url <url>"),
+            auto_install: true,
+            detected: opencode_dir.exists(),
+            config_path: if opencode_jsonc.exists() {
+                opencode_jsonc
+            } else {
+                opencode_json
+            },
         },
     ]
 }
@@ -221,6 +248,7 @@ fn server_entry(id: &str, url: &str) -> Value {
         "claude-desktop" => json!({ "command": "npx", "args": ["-y", "mcp-remote", url] }),
         "windsurf" => json!({ "serverUrl": url }),
         "vscode" => json!({ "type": "http", "url": url }),
+        "opencode" => json!({ "type": "remote", "url": url, "oauth": false }),
         // cursor, lm-studio
         _ => json!({ "url": url }),
     }
@@ -231,12 +259,15 @@ fn snippet(target: &Target, mcp_url: &str) -> String {
         return format!("claude mcp add --transport http {SERVER_NAME} {mcp_url}");
     }
     let entry = server_entry(target.id, mcp_url);
-    let mut servers = Map::new();
-    servers.insert(SERVER_NAME.to_owned(), entry);
-    let mut root = Map::new();
-    root.insert(target.key.to_owned(), Value::Object(servers));
-    serde_json::to_string_pretty(&Value::Object(root))
-        .expect("serializing a JSON value cannot fail")
+    let mut server_map = Map::new();
+    server_map.insert(SERVER_NAME.to_owned(), entry);
+    let mut nested = Value::Object(server_map);
+    for key in target.key_path.iter().rev() {
+        let mut object = Map::new();
+        object.insert((*key).to_owned(), nested);
+        nested = Value::Object(object);
+    }
+    serde_json::to_string_pretty(&nested).expect("serializing a JSON value cannot fail")
 }
 
 // ---------------------------------------------------------------------------
@@ -247,13 +278,24 @@ fn is_configured(target: &Target) -> bool {
     let Ok(text) = read_text(&target.config_path) else {
         return false;
     };
-    parse_root(text.as_deref(), &target.config_path).is_ok_and(|root| has_entry(&root, target.key))
+    parse_root(text.as_deref(), &target.config_path, target.cli_hint)
+        .is_ok_and(|root| has_entry(&root, target.key_path))
 }
 
-fn has_entry(root: &Map<String, Value>, key: &str) -> bool {
-    root.get(key)
-        .and_then(Value::as_object)
-        .is_some_and(|servers| servers.contains_key(SERVER_NAME))
+fn has_entry(root: &Map<String, Value>, key_path: &[&str]) -> bool {
+    object_at_path(root, key_path).is_some_and(|servers| servers.contains_key(SERVER_NAME))
+}
+
+fn object_at_path<'a>(
+    root: &'a Map<String, Value>,
+    key_path: &[&str],
+) -> Option<&'a Map<String, Value>> {
+    let (last, parents) = key_path.split_last()?;
+    let mut object = root;
+    for key in parents {
+        object = object.get(*key)?.as_object()?;
+    }
+    object.get(*last)?.as_object()
 }
 
 /// `Ok(None)` when the file does not exist.
@@ -266,16 +308,23 @@ fn read_text(path: &Path) -> Result<Option<String>, String> {
 }
 
 /// Missing or whitespace-only content is treated as an empty object.
-fn parse_root(text: Option<&str>, path: &Path) -> Result<Map<String, Value>, String> {
+fn parse_root(
+    text: Option<&str>,
+    path: &Path,
+    cli_hint: Option<&str>,
+) -> Result<Map<String, Value>, String> {
     let text = text.unwrap_or("");
     if text.trim().is_empty() {
         return Ok(Map::new());
     }
     let value: Value = serde_json::from_str(text).map_err(|_| {
+        let cli = cli_hint
+            .map(|hint| format!(" Alternatively, use `{hint}`."))
+            .unwrap_or_default();
         format!(
             "{} is not valid JSON (it may contain comments). Add the db-mcp snippet manually. The file was not changed.",
             path.display()
-        )
+        ) + &cli
     })?;
     match value {
         Value::Object(map) => Ok(map),
@@ -286,42 +335,53 @@ fn parse_root(text: Option<&str>, path: &Path) -> Result<Map<String, Value>, Str
     }
 }
 
-fn not_an_object(key: &str, path: &Path) -> String {
+fn not_an_object(key_path: &[&str], path: &Path) -> String {
+    let key = key_path.join(".");
     format!(
         "\"{key}\" in {} is not a JSON object. The file was not changed.",
         path.display()
     )
 }
 
-/// Sets `<key>.db-mcp`, keeping every other key and its position.
+/// Sets `<key_path>.db-mcp`, keeping every other key and its position.
 fn with_entry(
     mut root: Map<String, Value>,
     target: &Target,
     entry: Value,
     path: &Path,
 ) -> Result<Map<String, Value>, String> {
-    let slot = root
-        .entry(target.key)
-        .or_insert_with(|| Value::Object(Map::new()));
-    let Some(servers) = slot.as_object_mut() else {
-        return Err(not_an_object(target.key, path));
-    };
+    let mut object = &mut root;
+    for key in target.key_path {
+        let slot = object
+            .entry(*key)
+            .or_insert_with(|| Value::Object(Map::new()));
+        let Some(next_object) = slot.as_object_mut() else {
+            return Err(not_an_object(target.key_path, path));
+        };
+        object = next_object;
+    }
+    let servers = object;
     servers.insert(SERVER_NAME.to_owned(), entry);
     Ok(root)
 }
 
-/// Removes `<key>.db-mcp`. The `<key>` object itself is kept, even when empty.
+/// Removes `<key_path>.db-mcp`. Containers are kept, even when empty.
 fn without_entry(
     mut root: Map<String, Value>,
     target: &Target,
     path: &Path,
 ) -> Result<Map<String, Value>, String> {
-    let Some(slot) = root.get(target.key) else {
-        return Ok(root);
-    };
-    let Some(servers) = slot.as_object() else {
-        return Err(not_an_object(target.key, path));
-    };
+    let mut object = &root;
+    for key in target.key_path {
+        let Some(slot) = object.get(*key) else {
+            return Ok(root);
+        };
+        let Some(next_object) = slot.as_object() else {
+            return Err(not_an_object(target.key_path, path));
+        };
+        object = next_object;
+    }
+    let servers = object;
     if !servers.contains_key(SERVER_NAME) {
         return Ok(root);
     }
@@ -330,7 +390,17 @@ fn without_entry(
         .filter(|(name, _)| name.as_str() != SERVER_NAME)
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
-    root.insert(target.key.to_owned(), Value::Object(remaining));
+    let mut object = &mut root;
+    for key in &target.key_path[..target.key_path.len() - 1] {
+        object = object
+            .get_mut(*key)
+            .and_then(Value::as_object_mut)
+            .expect("validated object path");
+    }
+    object.insert(
+        target.key_path[target.key_path.len() - 1].to_owned(),
+        Value::Object(remaining),
+    );
     Ok(root)
 }
 
@@ -363,11 +433,17 @@ fn plan(env: &Env<'_>, id: &str, op: Op<'_>) -> Result<Plan, String> {
 
     let path = target.config_path.clone();
     let existing = read_text(&path)?;
-    let root = parse_root(existing.as_deref(), &path)?;
+    let mut root = parse_root(existing.as_deref(), &path, target.cli_hint)?;
     let original = Value::Object(root.clone());
     let updated = match op {
         Op::Install(mcp_url) => {
             let entry = server_entry(target.id, mcp_url);
+            if target.id == "opencode" && existing.is_none() {
+                root.insert(
+                    "$schema".to_owned(),
+                    Value::String("https://opencode.ai/config.json".to_owned()),
+                );
+            }
             with_entry(root, &target, entry, &path)?
         }
         Op::Uninstall => without_entry(root, &target, &path)?,
@@ -475,6 +551,7 @@ mod tests {
         root: PathBuf,
         home: PathBuf,
         config: PathBuf,
+        xdg_config: PathBuf,
     }
 
     impl Sandbox {
@@ -491,15 +568,23 @@ mod tests {
             ));
             let home = root.join("home");
             let config = root.join("config");
+            let xdg_config = root.join("xdg-config");
             fs::create_dir_all(&home).expect("create home");
             fs::create_dir_all(&config).expect("create config");
-            Self { root, home, config }
+            fs::create_dir_all(&xdg_config).expect("create XDG config");
+            Self {
+                root,
+                home,
+                config,
+                xdg_config,
+            }
         }
 
         fn env(&self) -> Env<'_> {
             Env {
                 home: &self.home,
                 config_dir: &self.config,
+                xdg_config_dir: &self.xdg_config,
             }
         }
 
@@ -563,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    fn lists_six_clients_in_contract_order() {
+    fn lists_seven_clients_in_contract_order() {
         let sb = Sandbox::new("order");
         let clients = list_clients(&sb.env(), URL);
         let ids: Vec<&str> = clients.iter().map(|c| c.id.as_str()).collect();
@@ -575,11 +660,12 @@ mod tests {
                 "windsurf",
                 "vscode",
                 "lm-studio",
-                "claude-code"
+                "claude-code",
+                "opencode"
             ]
         );
         let auto: Vec<bool> = clients.iter().map(|c| c.auto_install).collect();
-        assert_eq!(auto, [true, true, true, true, true, false]);
+        assert_eq!(auto, [true, true, true, true, true, false, true]);
     }
 
     #[test]
@@ -595,6 +681,16 @@ mod tests {
         assert!(by_id(&clients, "claude-desktop").detected);
         assert!(!by_id(&clients, "windsurf").detected);
         assert!(!by_id(&clients, "vscode").detected);
+    }
+
+    #[test]
+    fn opencode_detection_uses_xdg_config_dir_only() {
+        let sb = Sandbox::new("opencode-detect");
+        mkdir(sb.config.join("opencode"));
+        assert!(!by_id(&list_clients(&sb.env(), URL), "opencode").detected);
+
+        mkdir(sb.xdg_config.join("opencode"));
+        assert!(by_id(&list_clients(&sb.env(), URL), "opencode").detected);
     }
 
     #[test]
@@ -679,6 +775,127 @@ mod tests {
         assert_eq!(
             by_id(&clients, "claude-code").snippet,
             format!("claude mcp add --transport http db-mcp {URL}")
+        );
+        assert_eq!(
+            parse(&by_id(&clients, "opencode").snippet),
+            json!({"mcp": {"servers": {"db-mcp": {"type": "remote", "url": URL, "oauth": false}}}})
+        );
+    }
+
+    fn opencode_dir(sb: &Sandbox) -> PathBuf {
+        let path = sb.xdg_config.join("opencode");
+        fs::create_dir_all(&path).expect("create OpenCode dir");
+        path
+    }
+
+    #[test]
+    fn opencode_install_creates_schema_first_and_nested_entry() {
+        let sb = Sandbox::new("opencode-missing");
+        let path = opencode_dir(&sb).join("opencode.json");
+
+        install(&sb.env(), "opencode", URL).expect("install");
+
+        let text = fs::read_to_string(&path).expect("read");
+        assert!(text.starts_with("{\n  \"$schema\": \"https://opencode.ai/config.json\","));
+        assert_eq!(
+            parse(&text),
+            json!({
+                "$schema": "https://opencode.ai/config.json",
+                "mcp": {"servers": {"db-mcp": {"type": "remote", "url": URL, "oauth": false}}}
+            })
+        );
+        assert!(by_id(&list_clients(&sb.env(), URL), "opencode").configured);
+    }
+
+    #[test]
+    fn opencode_install_preserves_existing_config_and_servers() {
+        let sb = Sandbox::new("opencode-preserve");
+        let path = opencode_dir(&sb).join("opencode.json");
+        put(
+            &path,
+            r#"{"theme":"dark","mcp":{"enabled":true,"servers":{"other":{"type":"remote","url":"https://example.test"}}},"model":"test"}"#,
+        );
+
+        install(&sb.env(), "opencode", URL).expect("install");
+
+        let root = parse(&fs::read_to_string(&path).expect("read"));
+        assert_eq!(root["theme"], "dark");
+        assert_eq!(root["model"], "test");
+        assert_eq!(root["mcp"]["enabled"], true);
+        assert_eq!(
+            root["mcp"]["servers"]["other"]["url"],
+            "https://example.test"
+        );
+        assert_eq!(root["mcp"]["servers"]["db-mcp"]["url"], URL);
+        assert!(root.get("$schema").is_none());
+    }
+
+    #[test]
+    fn opencode_prefers_existing_jsonc_file() {
+        let sb = Sandbox::new("opencode-jsonc-prefers");
+        let dir = opencode_dir(&sb);
+        let jsonc_path = dir.join("opencode.jsonc");
+        let json_path = dir.join("opencode.json");
+        put(&jsonc_path, r#"{"theme":"jsonc"}"#);
+        put(&json_path, r#"{"theme":"json"}"#);
+
+        let target_path = config_path(&sb.env(), "opencode").expect("config path");
+        assert_eq!(target_path, jsonc_path);
+        install(&sb.env(), "opencode", URL).expect("install");
+
+        assert!(
+            parse(&fs::read_to_string(&jsonc_path).expect("read jsonc"))["mcp"]["servers"]
+                .get("db-mcp")
+                .is_some()
+        );
+        assert_eq!(
+            fs::read_to_string(&json_path).expect("read json"),
+            r#"{"theme":"json"}"#
+        );
+    }
+
+    #[test]
+    fn opencode_jsonc_parse_error_suggests_cli_and_preserves_file() {
+        let sb = Sandbox::new("opencode-jsonc-invalid");
+        let path = opencode_dir(&sb).join("opencode.jsonc");
+        let original = "{\n  // comments are valid in JSONC\n  \"theme\": \"dark\"\n}\n";
+        put(&path, original);
+
+        let err = install(&sb.env(), "opencode", URL).unwrap_err();
+        assert!(
+            err.contains("opencode mcp add db-mcp --global --url <url>"),
+            "{err}"
+        );
+        assert_eq!(fs::read_to_string(&path).expect("read"), original);
+    }
+
+    #[test]
+    fn opencode_non_object_parent_is_refused_and_unchanged() {
+        let sb = Sandbox::new("opencode-non-object");
+        let path = opencode_dir(&sb).join("opencode.json");
+        let original = r#"{"mcp":[]}"#;
+        put(&path, original);
+
+        let err = install(&sb.env(), "opencode", URL).unwrap_err();
+        assert!(err.contains("mcp.servers"), "{err}");
+        assert!(err.contains("is not a JSON object"), "{err}");
+        assert_eq!(fs::read_to_string(&path).expect("read"), original);
+    }
+
+    #[test]
+    fn opencode_uninstall_removes_only_our_entry_and_keeps_containers() {
+        let sb = Sandbox::new("opencode-uninstall");
+        let path = opencode_dir(&sb).join("opencode.json");
+        put(
+            &path,
+            r#"{"mcp":{"servers":{"other":{"url":"other"},"db-mcp":{"url":"ours"}}}}"#,
+        );
+
+        uninstall(&sb.env(), "opencode").expect("uninstall");
+
+        assert_eq!(
+            parse(&fs::read_to_string(&path).expect("read")),
+            json!({"mcp": {"servers": {"other": {"url": "other"}}}})
         );
     }
 
