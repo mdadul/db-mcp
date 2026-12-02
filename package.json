@@ -1,6 +1,6 @@
 {
   "name": "db-mcp",
-  "version": "0.2.0",
+  "version": "0.1.4",
   "module": "index.ts",
   "type": "module",
   "private": true,
