@@ -147,6 +147,7 @@ function SourceLabel({ source }: { source: string }) {
 export function ActivityTable({ items }: { items: ActivityItem[] }) {
   const [selected, setSelected] = useState<ActivityItem | null>(null);
   const parentRef = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line react/incompatible-library -- React Compiler is not enabled; the virtualizer is read only in this component's render and never passed to memoized children
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => parentRef.current,
@@ -174,7 +175,7 @@ export function ActivityTable({ items }: { items: ActivityItem[] }) {
         <div
           ref={parentRef}
           className="max-h-[min(60vh,620px)] overflow-auto"
-          role="rowgroup"
+          role="group"
           aria-label="Activity events"
         >
           {items.length > 0 && (
@@ -187,7 +188,6 @@ export function ActivityTable({ items }: { items: ActivityItem[] }) {
                   <button
                     key={item.id}
                     type="button"
-                    role="row"
                     aria-label={`${item.tool}, ${item.status}${privacyAriaLabel(item.privacy)}, ${formatRelativeTime(item.createdAt)}`}
                     onClick={() => setSelected(item)}
                     className={[

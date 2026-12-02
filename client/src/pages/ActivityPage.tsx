@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -68,6 +68,7 @@ export function ActivityPage() {
       SOURCE_OPTIONS.find((option) => option.value === searchParams.get("source"))?.value ?? "all",
   );
   const [autoRefresh, setAutoRefresh] = useState(false);
+  const fieldId = useId();
   const [range, setRange] = useState<TimeRange>("all");
   const [offset, setOffset] = useState(0);
   const dailyStats = useQuery({
@@ -199,8 +200,12 @@ export function ActivityPage() {
         title="Activity"
         description="Recent database activity from AI clients and you."
         actions={
-          <label className="flex items-center gap-2 text-ui-xs text-muted-foreground">
+          <label
+            htmlFor={`${fieldId}-auto-refresh`}
+            className="flex items-center gap-2 text-ui-xs text-muted-foreground"
+          >
             <Switch
+              id={`${fieldId}-auto-refresh`}
               checked={autoRefresh}
               onCheckedChange={setAutoRefresh}
               aria-label="Automatically refresh activity every 10 seconds"
@@ -260,10 +265,17 @@ export function ActivityPage() {
         aria-label="Activity filters"
         className="mb-3 flex flex-wrap items-end gap-2 rounded-md border border-border bg-card p-2.5"
       >
-        <label className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground">
+        <label
+          htmlFor={`${fieldId}-database`}
+          className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground"
+        >
           Database
           <Select value={databaseId} onValueChange={(value) => setDatabaseId(value ?? "all")}>
-            <SelectTrigger className="h-7 w-full" aria-label="Filter by database">
+            <SelectTrigger
+              id={`${fieldId}-database`}
+              className="h-7 w-full"
+              aria-label="Filter by database"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -278,10 +290,17 @@ export function ActivityPage() {
             </SelectContent>
           </Select>
         </label>
-        <label className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground">
+        <label
+          htmlFor={`${fieldId}-range`}
+          className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground"
+        >
           Time range
           <Select value={range} onValueChange={(value) => setRange((value ?? "all") as TimeRange)}>
-            <SelectTrigger className="h-7 w-full" aria-label="Filter by time range">
+            <SelectTrigger
+              id={`${fieldId}-range`}
+              className="h-7 w-full"
+              aria-label="Filter by time range"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -295,10 +314,17 @@ export function ActivityPage() {
             </SelectContent>
           </Select>
         </label>
-        <label className="flex min-w-32 flex-col gap-1 text-ui-xs font-medium text-muted-foreground">
+        <label
+          htmlFor={`${fieldId}-status`}
+          className="flex min-w-32 flex-col gap-1 text-ui-xs font-medium text-muted-foreground"
+        >
           Status
           <Select value={status} onValueChange={(value) => setStatus(value ?? "all")}>
-            <SelectTrigger className="h-7 w-full" aria-label="Filter by status">
+            <SelectTrigger
+              id={`${fieldId}-status`}
+              className="h-7 w-full"
+              aria-label="Filter by status"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -313,7 +339,10 @@ export function ActivityPage() {
             </SelectContent>
           </Select>
         </label>
-        <label className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground">
+        <label
+          htmlFor={`${fieldId}-privacy`}
+          className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground"
+        >
           Privacy
           <Select
             value={privacy}
@@ -322,7 +351,11 @@ export function ActivityPage() {
               setOffset(0);
             }}
           >
-            <SelectTrigger className="h-7 w-full" aria-label="Filter by privacy outcome">
+            <SelectTrigger
+              id={`${fieldId}-privacy`}
+              className="h-7 w-full"
+              aria-label="Filter by privacy outcome"
+            >
               <SelectValue>
                 {(value: PrivacyFilter) =>
                   PRIVACY_OPTIONS.find((option) => option.value === value)?.label ?? value
@@ -340,9 +373,13 @@ export function ActivityPage() {
             </SelectContent>
           </Select>
         </label>
-        <label className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground">
+        <label
+          htmlFor={`${fieldId}-tool`}
+          className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground"
+        >
           Tool
           <Input
+            id={`${fieldId}-tool`}
             value={tool}
             placeholder="Filter by tool"
             aria-label="Filter by tool name"
@@ -350,9 +387,13 @@ export function ActivityPage() {
             onChange={(event) => setTool(event.target.value)}
           />
         </label>
-        <label className="flex min-w-44 flex-1 flex-col gap-1 text-ui-xs font-medium text-muted-foreground">
+        <label
+          htmlFor={`${fieldId}-search`}
+          className="flex min-w-44 flex-1 flex-col gap-1 text-ui-xs font-medium text-muted-foreground"
+        >
           Search
           <Input
+            id={`${fieldId}-search`}
             value={search}
             placeholder="Tool, database or status"
             aria-label="Search activity"

@@ -65,6 +65,7 @@ export function ConfirmDialog({
         </DialogHeader>
         {confirmationText && (
           <Input
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- the user just opened this dialog; the phrase field is its only input
             autoFocus
             value={value}
             onChange={(event) => setValue(event.target.value)}

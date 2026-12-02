@@ -92,6 +92,7 @@ export function SettingsPage() {
     };
     frame = requestAnimationFrame(tryScroll);
     return () => cancelAnimationFrame(frame);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- location.key re-runs the scroll when the user follows the same #section link again
   }, [location.hash, location.key]);
   const logs = useQuery({
     queryKey: ["platform", "server-logs"],

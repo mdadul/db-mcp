@@ -178,7 +178,8 @@ function decideOutputColumn(
 
   fields.forEach((field, index) => {
     if (field.name !== name) return;
-    if (field.table && policy.hiddenTables.some((table) => tableMatches(table, field.table!))) {
+    const fieldTable = field.table;
+    if (fieldTable && policy.hiddenTables.some((table) => tableMatches(table, fieldTable))) {
       candidates.push({ action: "block", category: null, reason: "rule" });
     }
     if (field.column) {
@@ -216,10 +217,10 @@ export function sanitizeResult(
 ): SanitizedResult {
   const sanitizer = new Sanitizer(policy);
   const names = outputNames(rows, fields);
-  const plans = names.map((name) => ({
-    name,
-    ...decideOutputColumn(policy, name, fields, context),
-  }));
+  const plans = names.map((name) => {
+    const { decision, tables } = decideOutputColumn(policy, name, fields, context);
+    return { name, decision, tables };
+  });
 
   for (const plan of plans) {
     if (plan.decision.action !== "allow") {

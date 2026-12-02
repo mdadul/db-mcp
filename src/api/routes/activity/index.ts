@@ -49,8 +49,8 @@ function parsePrivacySummary(value: string | null): PrivacyAuditSummary | null {
   const detections: PrivacyAuditSummary["value_detections"] = {};
   if (typeof raw.value_detections === "object" && raw.value_detections !== null) {
     for (const category of PII_CATEGORIES) {
-      const count = countOf((raw.value_detections as Record<string, unknown>)[category]);
-      if (count > 0) detections[category] = count;
+      const detected = countOf((raw.value_detections as Record<string, unknown>)[category]);
+      if (detected > 0) detections[category] = detected;
     }
   }
   return {
@@ -209,12 +209,22 @@ async function loadActivity(filters: ActivityFilters, limit: number, offset: num
   const items = [...queryRows, ...toolRows]
     .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
     .slice(offset, offset + limit)
-    .map(({ privacySummary, ...item }) => {
-      const privacy = parsePrivacySummary(privacySummary);
+    .map((item) => {
+      const privacy = parsePrivacySummary(item.privacySummary);
       return {
-        ...item,
+        id: item.id,
+        source: item.source,
+        kind: item.kind,
+        tool: item.tool,
+        databaseConnectionId: item.databaseConnectionId,
+        databaseName: item.databaseName,
+        status: item.status,
         createdAt: item.createdAt.toISOString(),
+        durationMs: item.durationMs,
+        rows: item.rows,
+        error: item.error,
         args: sanitizeToolArgs(item.args),
+        privacyMode: item.privacyMode,
         privacy,
         hint: errorHint(item.error, item.status, privacy?.rejected === true),
       };

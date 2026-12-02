@@ -3,6 +3,7 @@ import { INTERFACE_FONT_SIZES } from "@/platform/types";
 
 import { pickAccentForeground } from "./contrast";
 import {
+  pickThemeVariant,
   themeSettingsSchema,
   type SemanticToken,
   type ThemeDefinition,
@@ -217,18 +218,17 @@ export function installFontSizeShortcuts(): () => void {
     if (event.shiftKey && key !== "+") return;
     if (!(key === "+" || key === "=" || key === "-" || key === "0")) return;
     event.preventDefault();
-    void platform
-      .getSettings()
-      .then(async (settings) => {
-        const desiredSize =
-          key === "0" ? 14 : Math.min(18, Math.max(12, settings.fontSize + (key === "-" ? -1 : 1)));
-        const fontSize =
-          INTERFACE_FONT_SIZES.find((size) => size === desiredSize) ?? settings.fontSize;
-        if (fontSize === settings.fontSize) return;
-        const updated = await platform.updateSettings({ fontSize });
-        applyTheme({ ...updated, mode: updated.theme });
-      })
-      .catch(() => undefined);
+    const stepFontSize = async () => {
+      const settings = await platform.getSettings();
+      const desiredSize =
+        key === "0" ? 14 : Math.min(18, Math.max(12, settings.fontSize + (key === "-" ? -1 : 1)));
+      const fontSize =
+        INTERFACE_FONT_SIZES.find((size) => size === desiredSize) ?? settings.fontSize;
+      if (fontSize === settings.fontSize) return;
+      const updated = await platform.updateSettings({ fontSize });
+      applyTheme({ ...updated, mode: updated.theme });
+    };
+    stepFontSize().catch(() => undefined);
   };
   window.addEventListener("keydown", listener);
   window.addEventListener("dbmcp:settings-updated", updatedListener);
@@ -246,8 +246,14 @@ function resolveTheme(
     getBuiltInTheme(themeId) ??
     customThemes.find((theme) => theme.id === themeId) ??
     registeredCustomThemes.find((theme) => theme.id === themeId) ??
-    getBuiltInTheme("default")!
+    getDefaultTheme()
   );
+}
+
+function getDefaultTheme(): ThemeDefinition {
+  const theme = getBuiltInTheme("default");
+  if (!theme) throw new Error('Built-in theme "default" is missing.');
+  return theme;
 }
 
 function resolveMode(theme: ThemeDefinition, mode: ThemeSettings["mode"]): "light" | "dark" {
@@ -298,7 +304,7 @@ export function resolveThemeSnapshot(settingsInput: ThemeApplication): ThemeSnap
     accent: theme.allowsAccent ? settings.accent : ("blue" as const),
   };
   const mode = resolveMode(theme, resolvedSettings.mode);
-  const variant = theme.variants[mode] ?? theme.variants.dark ?? theme.variants.light!;
+  const variant = pickThemeVariant(theme, mode);
   const variables: Record<string, string> = Object.fromEntries(
     Object.entries(variant.tokens).map(([name, value]) => [`--${name}`, value]),
   );

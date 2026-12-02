@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { CheckCircle2, Copy, Database, FolderOpen, ShieldCheck, XCircle } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useBlocker, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -22,7 +22,13 @@ import { privacyApi } from "@/features/privacy/api/privacyApi";
 
 import { databaseApi } from "../api/databaseApi";
 import { createDatabaseFormSchema, updateDatabaseFormSchema } from "../schemas/databaseSchemas";
-import { DB_ENGINES, type DatabaseConnection, type DbEngineType, type TestResult } from "../types";
+import {
+  DB_ENGINES,
+  engineConfig,
+  type DatabaseConnection,
+  type DbEngineType,
+  type TestResult,
+} from "../types";
 import { ConnectionStringParser, type ParsedConnectionFields } from "./ConnectionStringParser";
 
 type FormValues = {
@@ -67,6 +73,20 @@ const READ_ONLY_GUIDANCE: Record<DbEngineType, string> = {
     "db.createUser({ user: 'db_mcp_reader', pwd: 'use-a-strong-password', roles: [{ role: 'read', db: 'your_db' }] })",
 };
 
+/** Icon component for an engine card. Built once per engine at module load, so its identity is stable across renders. */
+function engineIcon(type: DbEngineType) {
+  const EngineIcon = () => <DbEngineIcon type={type} className="size-5" />;
+  EngineIcon.displayName = `EngineIcon(${type})`;
+  return EngineIcon;
+}
+
+const ENGINE_OPTIONS = DB_ENGINES.map((item) => ({
+  value: item.type,
+  title: item.label,
+  description: `${item.hint} · ${item.badge === "File" ? "File" : `port ${item.badge}`}`,
+  icon: engineIcon(item.type),
+}));
+
 /** Props for the reusable add/edit database connection form. */
 export interface ConnectionFormProps {
   /** Called after a connection is created or updated. The callback receives the safe connection record. */
@@ -101,7 +121,7 @@ export function ConnectionForm({ onSaved, stayOnSave = false }: ConnectionFormPr
     queryKey: ["privacy"],
     queryFn: privacyApi.get,
   });
-  const engine = DB_ENGINES.find((item) => item.type === values.type) ?? DB_ENGINES[0]!;
+  const engine = engineConfig(values.type);
   const save = useMutation({
     mutationFn: async () => {
       if (engine.requiresNetwork && /^\w+:\/\//.test(values.host)) {
@@ -286,16 +306,6 @@ export function ConnectionForm({ onSaved, stayOnSave = false }: ConnectionFormPr
     save.mutate();
   };
   const hostLooksLikeUrl = /^\w+:\/\//.test(values.host);
-  const parsedEngineOptions = useMemo(
-    () =>
-      DB_ENGINES.map((item) => ({
-        value: item.type,
-        title: item.label,
-        description: `${item.hint} · ${item.badge === "File" ? "File" : `port ${item.badge}`}`,
-        icon: () => <DbEngineIcon type={item.type} className="size-5" />,
-      })),
-    [],
-  );
 
   if (isEdit && connectionQuery.isLoading)
     return (
@@ -363,12 +373,11 @@ export function ConnectionForm({ onSaved, stayOnSave = false }: ConnectionFormPr
             ) : (
               <RadioCards
                 value={values.type}
-                options={parsedEngineOptions}
+                options={ENGINE_OPTIONS}
                 ariaLabel="Database engine"
                 className="grid-cols-2 sm:grid-cols-3"
                 onChange={(type) => {
-                  const nextEngine =
-                    DB_ENGINES.find((item) => item.type === type) ?? DB_ENGINES[0]!;
+                  const nextEngine = engineConfig(type);
                   setValues((current) => ({
                     ...current,
                     type,
@@ -410,6 +419,7 @@ export function ConnectionForm({ onSaved, stayOnSave = false }: ConnectionFormPr
                   spellCheck={false}
                   onChange={(event) => update("name", event.target.value)}
                   onBlur={() => validateField("name")}
+                  // oxlint-disable-next-line jsx-a11y/no-autofocus -- after "Duplicate" the user lands here to rename the copy, so the name field takes focus
                   autoFocus={searchParams.has("duplicate")}
                 />
               </Field>

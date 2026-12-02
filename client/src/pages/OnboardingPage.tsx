@@ -7,7 +7,7 @@ import {
   LockKeyhole,
   Sparkles,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -29,6 +29,11 @@ import { useServerInfo, useUpdateSettings } from "@/platform/hooks";
 const STEPS = ["Welcome", "Add a database", "Connect an AI client"] as const;
 const PROGRESS_KEY = "dbmcp.onboardingProgress.v1";
 type Progress = { step: number; connectionId: string | null };
+type ConnectionTest = { state: "testing" | "success" | "error"; message: string };
+const TESTING_CONNECTION: ConnectionTest = {
+  state: "testing",
+  message: "Checking the connection…",
+};
 
 function readProgress(): Progress {
   try {
@@ -46,13 +51,37 @@ function readProgress(): Progress {
   }
 }
 
+async function testConnection(connectionId: string): Promise<ConnectionTest> {
+  try {
+    const result = await databaseApi.testConnection(connectionId);
+    return result.success
+      ? {
+          state: "success",
+          message: `Connection test passed${result.latencyMs === undefined ? "." : ` in ${result.latencyMs} ms.`}`,
+        }
+      : {
+          state: "error",
+          message: `${result.message}${result.hint ? ` ${result.hint}` : ""}`,
+        };
+  } catch (error: unknown) {
+    return {
+      state: "error",
+      message: error instanceof Error ? error.message : "Could not test this connection.",
+    };
+  }
+}
+
 export function OnboardingPage() {
   const [progress, setProgress] = useState<Progress>(readProgress);
   const [created, setCreated] = useState<DatabaseConnection | null>(null);
-  const [connectionTest, setConnectionTest] = useState<{
-    state: "testing" | "success" | "error";
-    message: string;
-  }>({ state: "testing", message: "Checking the connection…" });
+  // The result is tagged with the connection it was run for, so a new connection shows
+  // "testing" during render instead of resetting state from an effect.
+  const [testResult, setTestResult] = useState<{
+    connection: DatabaseConnection;
+    result: ConnectionTest;
+  } | null>(null);
+  const connectionTest =
+    created && testResult?.connection === created ? testResult.result : TESTING_CONNECTION;
   const [skipConfirm, setSkipConfirm] = useState(false);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -64,16 +93,18 @@ export function OnboardingPage() {
   }, [progress]);
 
   useEffect(() => {
-    if (!progress.connectionId) return;
+    const connectionId = progress.connectionId;
+    if (!connectionId) return;
     let active = true;
-    void databaseApi
-      .getById(progress.connectionId)
-      .then((connection) => {
+    const load = async () => {
+      try {
+        const connection = await databaseApi.getById(connectionId);
         if (active) setCreated(connection);
-      })
-      .catch(() => {
+      } catch {
         if (active) setProgress((current) => ({ ...current, connectionId: null }));
-      });
+      }
+    };
+    void load();
     return () => {
       active = false;
     };
@@ -82,69 +113,28 @@ export function OnboardingPage() {
   useEffect(() => {
     if (!created) return;
     let active = true;
-    setConnectionTest({ state: "testing", message: "Checking the connection…" });
-    void databaseApi
-      .testConnection(created.id)
-      .then((result) => {
-        if (!active) return;
-        setConnectionTest(
-          result.success
-            ? {
-                state: "success",
-                message: `Connection test passed${result.latencyMs === undefined ? "." : ` in ${result.latencyMs} ms.`}`,
-              }
-            : {
-                state: "error",
-                message: `${result.message}${result.hint ? ` ${result.hint}` : ""}`,
-              },
-        );
-      })
-      .catch((error: unknown) => {
-        if (active)
-          setConnectionTest({
-            state: "error",
-            message: error instanceof Error ? error.message : "Could not test this connection.",
-          });
-      });
+    const runTest = async () => {
+      const result = await testConnection(created.id);
+      if (active) setTestResult({ connection: created, result });
+    };
+    void runTest();
     return () => {
       active = false;
     };
   }, [created]);
 
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target;
-      const typing =
-        target instanceof HTMLElement &&
-        (target.matches("input, textarea, select, [contenteditable='true']") ||
-          target.closest("[role='dialog']") !== null);
-      if (event.key === "Escape" && !skipConfirm) {
-        event.preventDefault();
-        setSkipConfirm(true);
-      }
-      if (event.key === "Enter" && !typing && !skipConfirm) {
-        event.preventDefault();
-        runPrimary();
+    const connectionId = searchParams.get("connection");
+    if (!connectionId) return;
+    const selectFromParams = async () => {
+      const connections = await databaseApi.list();
+      const selected = connections.find((connection) => connection.id === connectionId);
+      if (selected) {
+        setCreated(selected);
+        setProgress({ step: 1, connectionId: selected.id });
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [step, created, skipConfirm, updateSettings.isPending]);
-
-  useEffect(() => {
-    if (!searchParams.get("connection")) return;
-    void databaseApi
-      .list()
-      .then((connections) => {
-        const selected = connections.find(
-          (connection) => connection.id === searchParams.get("connection"),
-        );
-        if (selected) {
-          setCreated(selected);
-          setProgress({ step: 1, connectionId: selected.id });
-        }
-      })
-      .catch(() => undefined);
+    selectFromParams().catch(() => undefined);
   }, [searchParams]);
 
   const setStep = (nextStep: number) =>
@@ -175,6 +165,29 @@ export function OnboardingPage() {
     setCreated(connection);
     setProgress({ step: 1, connectionId: connection.id });
   };
+
+  // An effect event always sees the latest step, connection and dialog state, so the
+  // window listener is added once instead of on every change.
+  const onWindowKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    const target = event.target;
+    const typing =
+      target instanceof HTMLElement &&
+      (target.matches("input, textarea, select, [contenteditable='true']") ||
+        target.closest("[role='dialog']") !== null);
+    if (event.key === "Escape" && !skipConfirm) {
+      event.preventDefault();
+      setSkipConfirm(true);
+    }
+    if (event.key === "Enter" && !typing && !skipConfirm) {
+      event.preventDefault();
+      runPrimary();
+    }
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onWindowKeyDown(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
 
   return (
     <main

@@ -219,8 +219,9 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
                   : typeof value === "object"
                     ? "object"
                     : typeof value;
-            if (!fieldTypes.has(key)) fieldTypes.set(key, new Set());
-            fieldTypes.get(key)!.add(bsonType);
+            const types = fieldTypes.get(key) ?? new Set<string>();
+            types.add(bsonType);
+            fieldTypes.set(key, types);
           }
         }
         columns = Array.from(fieldTypes.entries()).map(([column_name, types]) => ({

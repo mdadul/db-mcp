@@ -132,11 +132,12 @@ function MetadataTable({ headings, rows }: { headings: string[]; rows: string[][
         </thead>
         <tbody>
           {rows.length ? (
-            rows.map((row, index) => (
-              <tr key={`${row[0]}-${index}`} className="border-t border-border">
-                {row.map((cell, cellIndex) => (
-                  <td key={`${cellIndex}-${cell}`} className="px-2 py-1.5 font-mono">
-                    {cell}
+            // The first cell is the index or constraint name, unique within one table.
+            rows.map((row) => (
+              <tr key={row[0]} className="border-t border-border">
+                {headings.map((heading, cellIndex) => (
+                  <td key={heading} className="px-2 py-1.5 font-mono">
+                    {row[cellIndex]}
                   </td>
                 ))}
               </tr>

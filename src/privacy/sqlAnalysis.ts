@@ -211,8 +211,9 @@ class Analyzer {
 
   private resolveQualifier(qualifier: string): string {
     const key = qualifier.toLowerCase();
-    for (let index = this.scopes.length - 1; index >= 0; index -= 1) {
-      const table = this.scopes[index]!.aliases.get(key);
+    // Inner scopes shadow outer ones, so search from the innermost scope outwards.
+    for (const scope of this.scopes.toReversed()) {
+      const table = scope.aliases.get(key);
       if (table) return table;
     }
     return qualifier;
@@ -444,6 +445,7 @@ class Analyzer {
     let node: AstNode | null = first;
     while (node && node.type === "select") {
       branches.push(this.visitSelect(node));
+      // oxlint-disable-next-line eslint/no-underscore-dangle -- node-sql-parser links set operation branches through `_next`
       const next: AstNode | null = isNode(node._next) ? node._next : null;
       const op = typeof node.set_op === "string" ? node.set_op.toLowerCase() : "";
       if (next && op !== "union all") compares = true;
@@ -551,7 +553,8 @@ export function analyzeSqlQuery(
   }
 
   const statements = (Array.isArray(ast) ? ast : [ast]).filter(isNode);
-  if (statements.length !== 1 || statements[0]!.type !== "select") {
+  const root = statements[0];
+  if (statements.length !== 1 || root?.type !== "select") {
     return {
       ok: false,
       error: "Only a single SELECT statement can be run through MCP.",
@@ -563,7 +566,6 @@ export function analyzeSqlQuery(
     policy,
     strict && (engine === "postgresql" || engine === "redshift"),
   );
-  const root = statements[0]!;
   // Two passes: the first learns CTE and subquery aliases computed from sensitive columns, the
   // second applies them to references that appear before the alias is defined.
   analyzer.visit(root);

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -10,7 +10,7 @@ import {
   updateDatabaseFormSchema,
   type BaseDatabaseFormData,
 } from "../schemas/databaseSchemas";
-import { DB_ENGINES } from "../types";
+import { DB_ENGINES, engineConfig } from "../types";
 import type { DatabaseConnection, DbEngineType, TestResult, UpdateDatabaseInput } from "../types";
 
 export type DatabaseFormState = BaseDatabaseFormData & { password?: string };
@@ -92,7 +92,14 @@ export function useDatabaseForm(
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
 
-  useEffect(() => {
+  // Copy the loaded connection into the form (or surface the load error) when the query result
+  // changes. Adjusted during render so the form never paints with stale values.
+  const [syncedQuery, setSyncedQuery] = useState<{
+    data: DatabaseConnection | undefined;
+    error: Error | null;
+  }>({ data: undefined, error: null });
+  if (syncedQuery.data !== editQuery.data || syncedQuery.error !== editQuery.error) {
+    setSyncedQuery({ data: editQuery.data, error: editQuery.error });
     const db = editQuery.data;
     if (db) {
       setForm({
@@ -114,7 +121,7 @@ export function useDatabaseForm(
           : "Failed to load database connection",
       );
     }
-  }, [editQuery.data, editQuery.error]);
+  }
 
   function handleChange(field: keyof DatabaseFormState, value: string | number | boolean) {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -128,7 +135,7 @@ export function useDatabaseForm(
   }
 
   function handleEngineChange(newType: DbEngineType) {
-    const engine = DB_ENGINES.find((e) => e.type === newType)!;
+    const engine = engineConfig(newType);
     const knownPorts = DB_ENGINES.map((e) => e.defaultPort);
     setForm((prev) => ({
       ...prev,
@@ -238,7 +245,7 @@ export function useDatabaseForm(
     }
   }
 
-  const currentEngine = DB_ENGINES.find((e) => e.type === form.type)!;
+  const currentEngine = engineConfig(form.type);
 
   return {
     // identity

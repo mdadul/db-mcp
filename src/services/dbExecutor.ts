@@ -385,6 +385,10 @@ export async function createExecutor(config: DbConfig): Promise<DbExecutor> {
             sort?: Record<string, unknown>;
             limit?: number;
           };
+          const targetCollection = () => {
+            if (!dsl.collection) throw new Error("The MongoDB query does not name a collection");
+            return mongoDb.collection(dsl.collection);
+          };
 
           if (dsl.op === "listCollections") {
             const collections = await mongoDb.listCollections({}, { nameOnly: true }).toArray();
@@ -408,7 +412,7 @@ export async function createExecutor(config: DbConfig): Promise<DbExecutor> {
           }
 
           if (dsl.op === "listIndexes") {
-            const indexes = await mongoDb.collection(dsl.collection!).indexes();
+            const indexes = await targetCollection().indexes();
             return indexes.map((idx) => ({
               index_name: idx.name,
               column_name: Object.keys(idx.key).join(", "),
@@ -418,8 +422,7 @@ export async function createExecutor(config: DbConfig): Promise<DbExecutor> {
           }
 
           if (dsl.op === "sample") {
-            const docs = await mongoDb
-              .collection(dsl.collection!)
+            const docs = await targetCollection()
               .find({})
               .sort({ _id: -1 })
               .limit(dsl.limit ?? 50)
@@ -428,8 +431,7 @@ export async function createExecutor(config: DbConfig): Promise<DbExecutor> {
           }
 
           if (dsl.op === "sampleWorkbench") {
-            return (await mongoDb
-              .collection(dsl.collection!)
+            return (await targetCollection()
               .find({})
               .sort({ _id: -1 })
               .limit(Math.min(dsl.limit ?? 50, 50))
@@ -437,8 +439,7 @@ export async function createExecutor(config: DbConfig): Promise<DbExecutor> {
           }
 
           if (dsl.op === "browse") {
-            const cursor = mongoDb
-              .collection(dsl.collection!)
+            const cursor = targetCollection()
               .find({})
               .skip(Number((dsl as { offset?: number }).offset ?? 0))
               .limit(Math.min(Number(dsl.limit ?? 51), 501));
@@ -451,8 +452,7 @@ export async function createExecutor(config: DbConfig): Promise<DbExecutor> {
             return (await cursor.toArray()) as unknown as T[];
           }
 
-          const cursor = mongoDb
-            .collection(dsl.collection!)
+          const cursor = targetCollection()
             .find(dsl.filter ?? {}, { projection: dsl.projection })
             .limit(dsl.limit ?? 100);
           if (dsl.sort) cursor.sort(dsl.sort as [string, 1 | -1][] | Record<string, 1 | -1>);

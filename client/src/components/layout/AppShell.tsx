@@ -515,7 +515,10 @@ export function AppShell() {
         </div>
       </div>
       {paletteOpen && (
+        // Backdrop: a click outside the palette closes it; keyboard users close it with Escape
+        // (handled by the window keydown listener above).
         <div
+          role="presentation"
           className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 px-4 pt-[12vh]"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setPaletteOpen(false);
@@ -528,6 +531,7 @@ export function AppShell() {
           >
             <div className="flex items-center border-b border-border px-3">
               <Command.Input
+                // oxlint-disable-next-line jsx-a11y/no-autofocus -- the user just opened the command palette; typing goes straight to search
                 autoFocus
                 placeholder="Search pages and actions…"
                 className="h-10 flex-1 bg-transparent text-ui outline-none placeholder:text-muted-foreground"

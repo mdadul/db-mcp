@@ -32,7 +32,7 @@ import { CODE_FONT_SIZES, INTERFACE_FONT_SIZES } from "@/platform/types";
 
 import { checkThemeContrast, invalidCssColors } from "./contrast";
 import { preloadFontPickerPreviews } from "./runtime";
-import { themeSchema, type ThemeDefinition, type ThemeVariant } from "./schema";
+import { pickThemeVariant, themeSchema, type ThemeDefinition, type ThemeVariant } from "./schema";
 import { builtInThemes } from "./themes";
 
 const UI_FONTS: {
@@ -126,7 +126,7 @@ export function AppearanceSettings() {
         }
       }),
   });
-  const customThemes = customQuery.data ?? [];
+  const customThemes = useMemo(() => customQuery.data ?? [], [customQuery.data]);
   const themes = useMemo(() => [...builtInThemes, ...customThemes], [customThemes]);
   const currentTheme = themes.some((theme) => theme.id === settings?.themeId)
     ? (settings?.themeId ?? "default")
@@ -260,6 +260,7 @@ export function AppearanceSettings() {
               Copy current theme JSON
             </Button>
           </div>
+          {/* oxlint-disable-next-line jsx-a11y/interactive-supports-focus -- WAI-ARIA radio group: focus roves across the child radios (one has tabIndex 0), the group is not a tab stop */}
           <div
             role="radiogroup"
             aria-label="Theme gallery"
@@ -286,8 +287,7 @@ export function AppearanceSettings() {
           >
             {themes.map((theme) => {
               const active = theme.id === currentTheme;
-              const previewVariant =
-                theme.variants[previewMode] ?? theme.variants.dark ?? theme.variants.light!;
+              const previewVariant = pickThemeVariant(theme, previewMode);
               return (
                 <button
                   key={theme.id}
@@ -660,13 +660,7 @@ export function AppearanceSettings() {
           )}
           {importTheme && (
             <>
-              <ThemePreview
-                variant={
-                  importTheme.variants[previewMode] ??
-                  importTheme.variants.dark ??
-                  importTheme.variants.light!
-                }
-              />
+              <ThemePreview variant={pickThemeVariant(importTheme, previewMode)} />
               {contrastWarnings.length > 0 ? (
                 <div
                   role="status"

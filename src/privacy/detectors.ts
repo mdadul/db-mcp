@@ -222,9 +222,9 @@ export function detectCategoryByName(columnName: string): PiiCategory | null {
     ? columnName.slice(columnName.lastIndexOf(".") + 1)
     : columnName;
   const words = nameSegments(key);
-  if (words.length === 0) return null;
-  const first = words[0]!;
-  const last = words[words.length - 1]!;
+  const first = words[0];
+  const last = words.at(-1);
+  if (first === undefined || last === undefined) return null;
   if (METADATA_PREFIXES.has(first) && words.length > 1) return null;
   if (METADATA_SUFFIXES.has(last) && words.length > 1) return null;
 

@@ -69,7 +69,7 @@ export function ConnectionsWorkbench() {
   const searchRef = useRef<HTMLInputElement>(null);
 
   const connectionsQuery = useQuery({ queryKey: ["databases"], queryFn: databaseApi.list });
-  const connections = connectionsQuery.data ?? [];
+  const connections = useMemo(() => connectionsQuery.data ?? [], [connectionsQuery.data]);
   // Persisted results from the last test seed the map; a test run in this session overrides them.
   const testStates = useMemo(() => {
     const persisted: Record<string, TestState> = {};
@@ -151,9 +151,9 @@ export function ConnectionsWorkbench() {
       toast.error(error instanceof Error ? error.message : "Could not delete connection"),
   });
 
-  useEffect(() => {
-    if (routeId && routeId !== selectedId) setSelectedId(routeId);
-  }, [routeId, selectedId]);
+  // The route wins: a connection id in the URL selects that connection. Adjusted during render so
+  // the first paint after navigation already shows the routed connection.
+  if (routeId && routeId !== selectedId) setSelectedId(routeId);
   useEffect(() => {
     if (selectedId && !routeId) navigate(`/connections/${selectedId}`, { replace: true });
   }, [selectedId, routeId, navigate]);
@@ -213,9 +213,15 @@ export function ConnectionsWorkbench() {
     () => collectRecentTables(tabsByConnection, connections),
     [tabsByConnection, connections],
   );
+  // Stored history for other connections, with the selected connection's live history on top,
+  // so the list updates as soon as a query runs.
   const recentQueries = useMemo(
-    () => collectRecentQueries(readStoredHistory(), connections),
-    [connections, editor.history],
+    () =>
+      collectRecentQueries(
+        { ...readStoredHistory(), ...(selectedId ? { [selectedId]: editor.history } : {}) },
+        connections,
+      ),
+    [connections, editor.history, selectedId],
   );
   const connectionsForMenu = connectionMenu
     ? connections.find((item) => item.id === connectionMenu.id)
@@ -369,24 +375,24 @@ export function ConnectionsWorkbench() {
           )}
           {selectedConnectionStatus && (
             <Tooltip content={selectedConnectionStatus.label}>
-              <span
+              <button
+                type="button"
                 className="inline-flex"
-                tabIndex={0}
                 aria-label={selectedConnectionStatus.label}
               >
                 <StatusDot state={selectedConnectionStatus.state} />
-              </span>
+              </button>
             </Tooltip>
           )}
           <span className="flex-1" />
           <Tooltip content={READ_ONLY_TOOLTIP}>
-            <span
+            <button
+              type="button"
               className="inline-flex cursor-default items-center gap-1 rounded border border-success/30 bg-success-subtle px-1.5 py-0.5 text-ui-xs text-success"
-              tabIndex={0}
             >
               <ShieldCheck className="size-3" />
               Read-only
-            </span>
+            </button>
           </Tooltip>
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -556,10 +562,7 @@ export function ConnectionsWorkbench() {
     ) : null;
 
   return (
-    <div
-      className="relative h-full min-h-0 min-w-0 overflow-hidden"
-      onClick={() => connectionMenu && setConnectionMenu(null)}
-    >
+    <div className="relative h-full min-h-0 min-w-0 overflow-hidden">
       <ResizablePanels
         id="connections-workbench"
         className="h-full"

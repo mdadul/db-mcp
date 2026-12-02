@@ -49,9 +49,10 @@ export function matchColumnRule(
   let general: ColumnAction | null = null;
   for (const rule of policy.columnRules) {
     if (rule.column.toLowerCase() !== name) continue;
-    if (rule.table === null) {
+    const ruleTable = rule.table;
+    if (ruleTable === null) {
       if (general === null || actionRank(rule.action) > actionRank(general)) general = rule.action;
-    } else if (tables.some((table) => tableMatches(rule.table!, table))) {
+    } else if (tables.some((table) => tableMatches(ruleTable, table))) {
       if (specific === null || actionRank(rule.action) > actionRank(specific))
         specific = rule.action;
     }

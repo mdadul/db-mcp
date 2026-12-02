@@ -57,7 +57,7 @@ export function ExplorerPane({
   onAdd: () => void;
   onExport: () => void;
 }) {
-  const connections = query.data ?? [];
+  const connections = useMemo(() => query.data ?? [], [query.data]);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [groupMode, setGroupMode] = useState<GroupMode>("status");
@@ -69,12 +69,14 @@ export function ExplorerPane({
     return () => window.clearTimeout(timer);
   }, [search]);
   // Opening a connection elsewhere in the workbench (recent table, query, route) also expands it.
-  useEffect(() => {
+  const [expandedFor, setExpandedFor] = useState(selectedId);
+  if (expandedFor !== selectedId) {
+    setExpandedFor(selectedId);
     if (selectedId)
       setExpandedIds((current) =>
         current.has(selectedId) ? current : new Set(current).add(selectedId),
       );
-  }, [selectedId]);
+  }
 
   const setExpanded = (id: string, open: boolean) =>
     setExpandedIds((current) => {
@@ -433,8 +435,14 @@ export function ConnectionContextMenu({
       role="menu"
       aria-label={`${item.name} actions`}
       style={style}
+      tabIndex={-1}
       className="fixed z-50 min-w-52 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+      // The workbench closes this menu on any click or key press outside it. Keys pressed on an
+      // item must not close it before the item runs; Escape still bubbles and closes the menu.
       onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") event.stopPropagation();
+      }}
     >
       {actions.map(([label, action]) => (
         <button

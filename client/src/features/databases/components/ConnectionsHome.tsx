@@ -141,9 +141,10 @@ export function ConnectionsHome({
             <CardContent>
               {recentQueries.length ? (
                 <div className="flex flex-col gap-0.5">
-                  {recentQueries.map((item, index) => (
+                  {/* History is de-duplicated per connection, so connection and query identify an item. */}
+                  {recentQueries.map((item) => (
                     <button
-                      key={`${item.connectionId}-${index}-${item.query}`}
+                      key={`${item.connectionId}:${item.query}`}
                       type="button"
                       className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                       aria-label={`Open query on ${item.connectionName}`}

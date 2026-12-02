@@ -305,11 +305,14 @@ function OnboardingGate() {
     queryFn: databaseApi.list,
     enabled: settings !== undefined && !settings.onboardingCompleted,
   });
-  const updateSettings = useUpdateSettings();
+  const { mutate: saveSettings } = useUpdateSettings();
+  const onboardingCompleted = settings?.onboardingCompleted;
+  const hasConnections = Boolean(connections.data?.length);
+  // Someone who already has connections does not need onboarding; record that once.
   useEffect(() => {
-    if (settings && !settings.onboardingCompleted && connections.data?.length)
-      updateSettings.mutate({ onboardingCompleted: true });
-  }, [connections.data, settings?.onboardingCompleted, updateSettings.mutate]);
+    if (onboardingCompleted === false && hasConnections)
+      saveSettings({ onboardingCompleted: true });
+  }, [onboardingCompleted, hasConnections, saveSettings]);
   if (!settings)
     return (
       <div className="p-8">
