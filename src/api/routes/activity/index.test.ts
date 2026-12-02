@@ -124,6 +124,7 @@ test("activity endpoint returns redacted tool arguments with safe error hints", 
   const blockedResponse = await app.request("/api/activity?source=app");
   const blocked = (await blockedResponse.json()) as { items: { hint: string | null }[] };
   assert.match(blocked.items[0]?.hint ?? "", /Only read-only queries/);
+
   // Export uses the same filters and never includes SQL text or secrets.
   const csvExport = await app.request("/api/activity/export?source=mcp");
   assert.equal(csvExport.status, 200);
@@ -162,4 +163,120 @@ test("activity endpoint returns redacted tool arguments with safe error hints", 
   const databases = await app.request("/api/databases");
   const list = (await databases.json()) as { id: string; lastUsedByAiAt: string | null }[];
   assert.ok(list.find((item) => item.id === connectionId)?.lastUsedByAiAt);
+
+  // Privacy audit: summaries are returned parsed, filterable, and never contain row values.
+  const summary = (overrides: Record<string, unknown>) =>
+    JSON.stringify({
+      masked_columns: [],
+      hashed_columns: [],
+      blocked_columns: [],
+      masked_values: 0,
+      value_detections: {},
+      blocked_nested_fields: 0,
+      truncated_by: null,
+      rejected: false,
+      ...overrides,
+    });
+  await db.insert(queryLogs).values([
+    {
+      databaseConnectionId: connectionId,
+      query: "SELECT email FROM users",
+      executionTimeMs: 2,
+      rowCount: 3,
+      status: "success",
+      source: "mcp",
+      privacyMode: "strict",
+      privacySummary: summary({ masked_columns: ["email"], masked_values: 3 }),
+    },
+    {
+      databaseConnectionId: connectionId,
+      query: "SELECT notes FROM users",
+      executionTimeMs: 2,
+      rowCount: 1,
+      status: "success",
+      source: "mcp",
+      privacyMode: "balanced",
+      privacySummary: summary({ value_detections: { phone: 1 } }),
+    },
+    {
+      databaseConnectionId: connectionId,
+      query: "SELECT id FROM orders",
+      executionTimeMs: 2,
+      rowCount: 1,
+      status: "success",
+      source: "mcp",
+      privacyMode: "strict",
+      privacySummary: summary({}),
+    },
+    {
+      databaseConnectionId: connectionId,
+      query: "SELECT id FROM users WHERE password_hash LIKE '[REDACTED]'",
+      executionTimeMs: 0,
+      status: "blocked",
+      error: 'The query references blocked column(s) "password_hash".',
+      source: "mcp",
+      privacyMode: "strict",
+      privacySummary: summary({ rejected: true }),
+    },
+    {
+      databaseConnectionId: connectionId,
+      query: "SELECT profile FROM users",
+      executionTimeMs: 2,
+      rowCount: 1,
+      status: "success",
+      source: "mcp",
+      privacyMode: "strict",
+      // Only nested fields were removed; also carries a field outside the summary contract.
+      privacySummary: summary({ blocked_nested_fields: 2, leaked: "john@gmail.com" }),
+    },
+    {
+      // Written before privacy summaries existed: never counts as protected or rejected.
+      databaseConnectionId: connectionId,
+      query: "SELECT 1",
+      executionTimeMs: 1,
+      rowCount: 1,
+      status: "success",
+      source: "mcp",
+    },
+  ]);
+  type PrivacyItem = {
+    kind: string;
+    privacyMode: string | null;
+    privacy: { masked_columns: string[]; rejected: boolean } | null;
+    hint: string | null;
+  };
+  const protectedItems = (
+    (await (await app.request("/api/activity?privacy=protected")).json()) as {
+      items: PrivacyItem[];
+    }
+  ).items;
+  assert.equal(
+    protectedItems.length,
+    3,
+    "masked columns, value detections and nested fields count; clean and legacy rows don't",
+  );
+  const nested = protectedItems.find(
+    (item) => (item.privacy as { blocked_nested_fields?: number } | null)?.blocked_nested_fields,
+  );
+  assert.ok(nested);
+  assert.equal("leaked" in (nested.privacy ?? {}), false, "unknown summary fields are dropped");
+  assert.ok(protectedItems.every((item) => item.kind === "query"));
+  assert.deepEqual(
+    protectedItems.find((item) => item.privacyMode === "strict")?.privacy?.masked_columns,
+    ["email"],
+  );
+  const rejectedItems = (
+    (await (await app.request("/api/activity?privacy=rejected")).json()) as {
+      items: PrivacyItem[];
+    }
+  ).items;
+  assert.equal(rejectedItems.length, 1);
+  assert.equal(rejectedItems[0]?.privacy?.rejected, true);
+  assert.match(rejectedItems[0]?.hint ?? "", /privacy policy rejected/);
+  assert.equal((await app.request("/api/activity?privacy=other")).status, 400);
+  const privacyCsv = await (await app.request("/api/activity/export?privacy=protected")).text();
+  assert.match(privacyCsv.split("\r\n")[0] ?? "", /,privacyMode,privacy$/);
+  assert.ok(privacyCsv.includes("masked_columns"));
+  assert.ok(!privacyCsv.includes("SELECT email"));
+  assert.ok(!privacyCsv.includes("john@gmail.com"));
 });

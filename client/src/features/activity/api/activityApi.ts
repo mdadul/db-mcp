@@ -1,6 +1,10 @@
+import type { PrivacyAuditSummary } from "@server/privacy/constants.ts";
+
 import { platform } from "@/platform";
 
 export type ActivityStatus = "success" | "error" | "timeout" | "blocked";
+/** protected: the privacy policy masked, hashed or removed data; rejected: it refused the query. */
+export type ActivityPrivacyFilter = "protected" | "rejected";
 export type ActivitySource = "mcp" | "agent" | "app";
 export type DailyStatsSource = ActivitySource | "all";
 
@@ -27,6 +31,10 @@ export interface ActivityItem {
   source: ActivitySource;
   args: string | null;
   hint: string | null;
+  /** Privacy mode applied to an AI client query; null for app queries and tool calls. */
+  privacyMode: "strict" | "balanced" | "full" | null;
+  /** What the privacy policy did. Column names and counts only, never values. */
+  privacy: PrivacyAuditSummary | null;
 }
 
 export interface ActivityResponse {
@@ -39,6 +47,7 @@ export interface ActivityFilters {
   offset: number;
   databaseId?: string;
   status?: ActivityStatus;
+  privacy?: ActivityPrivacyFilter;
   tool?: string;
   source?: ActivitySource;
   from?: string;
@@ -51,6 +60,7 @@ export async function getActivity(filters: ActivityFilters): Promise<ActivityRes
   });
   if (filters.databaseId) query.set("databaseId", filters.databaseId);
   if (filters.status) query.set("status", filters.status);
+  if (filters.privacy) query.set("privacy", filters.privacy);
   if (filters.tool) query.set("tool", filters.tool);
   if (filters.source) query.set("source", filters.source);
   if (filters.from) query.set("from", filters.from);
@@ -70,6 +80,7 @@ export async function exportActivity(
   const query = new URLSearchParams({ format });
   if (filters.databaseId) query.set("databaseId", filters.databaseId);
   if (filters.status) query.set("status", filters.status);
+  if (filters.privacy) query.set("privacy", filters.privacy);
   if (filters.tool) query.set("tool", filters.tool);
   if (filters.source) query.set("source", filters.source);
   if (filters.from) query.set("from", filters.from);

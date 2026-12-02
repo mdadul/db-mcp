@@ -1,10 +1,11 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { X } from "lucide-react";
+import { ShieldCheck, ShieldX, X } from "lucide-react";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { CATEGORY_LABELS, type PiiCategory } from "@/features/databases/types";
 
 import type { ActivityItem } from "../api/activityApi";
 
@@ -27,6 +28,114 @@ function StatusBadge({ status }: { status: string }) {
     <Badge variant={variant} className="capitalize">
       {status}
     </Badge>
+  );
+}
+
+type PrivacySummary = NonNullable<ActivityItem["privacy"]>;
+
+/** True when the privacy policy changed what the AI client received. */
+function dataProtected(privacy: PrivacySummary): boolean {
+  return (
+    privacy.masked_columns.length +
+      privacy.hashed_columns.length +
+      privacy.blocked_columns.length +
+      privacy.blocked_nested_fields >
+      0 || Object.keys(privacy.value_detections).length > 0
+  );
+}
+
+function privacyAriaLabel(privacy: ActivityItem["privacy"]): string {
+  if (!privacy) return "";
+  if (privacy.rejected) return ", rejected by privacy policy";
+  return dataProtected(privacy) ? ", data protected by privacy policy" : "";
+}
+
+/** Row marker: the policy refused the query, or protected some of its data. */
+function PrivacyMarker({ privacy }: { privacy: ActivityItem["privacy"] }) {
+  if (!privacy) return null;
+  if (privacy.rejected) {
+    return (
+      <span title="Rejected by privacy policy" className="inline-flex text-danger">
+        <ShieldX aria-hidden="true" className="size-3.5" />
+      </span>
+    );
+  }
+  if (!dataProtected(privacy)) return null;
+  return (
+    <span title="Data protected by privacy policy" className="inline-flex text-success">
+      <ShieldCheck aria-hidden="true" className="size-3.5" />
+    </span>
+  );
+}
+
+function ColumnList({ names }: { names: string[] }) {
+  return (
+    <span className="flex flex-wrap gap-1">
+      {names.map((name) => (
+        <code key={name} className="rounded bg-muted px-1 py-0.5 font-mono text-ui-xs">
+          {name}
+        </code>
+      ))}
+    </span>
+  );
+}
+
+const TRUNCATION_LABELS: Record<NonNullable<PrivacySummary["truncated_by"]>, string> = {
+  rows: "Cut at the connection's row limit",
+  response_size: "Cut at the connection's response size limit",
+};
+
+/** What the privacy policy did to one query. The log holds column names and counts only. */
+function PrivacyDetails({ item }: { item: ActivityItem }) {
+  const privacy = item.privacy;
+  const detections = Object.entries(privacy?.value_detections ?? {}) as [PiiCategory, number][];
+  const rows: { label: string; value: ReactNode }[] = [];
+  if (privacy && !privacy.rejected) {
+    if (privacy.masked_columns.length > 0)
+      rows.push({ label: "Masked", value: <ColumnList names={privacy.masked_columns} /> });
+    if (privacy.hashed_columns.length > 0)
+      rows.push({ label: "Hashed", value: <ColumnList names={privacy.hashed_columns} /> });
+    if (privacy.blocked_columns.length > 0)
+      rows.push({ label: "Removed", value: <ColumnList names={privacy.blocked_columns} /> });
+    if (privacy.masked_values > 0)
+      rows.push({ label: "Values masked", value: privacy.masked_values.toLocaleString() });
+    if (detections.length > 0)
+      rows.push({
+        label: "Found in other columns",
+        value: detections
+          .map(([category, count]) => `${CATEGORY_LABELS[category] ?? category}: ${count}`)
+          .join(", "),
+      });
+    if (privacy.blocked_nested_fields > 0)
+      rows.push({ label: "Nested fields removed", value: privacy.blocked_nested_fields });
+    if (privacy.truncated_by)
+      rows.push({ label: "Results", value: TRUNCATION_LABELS[privacy.truncated_by] });
+  }
+  return (
+    <div className="space-y-2 rounded-md border border-border p-3">
+      <p className="text-ui-sm">
+        <span className="capitalize">{item.privacyMode ?? "Unknown"}</span> mode
+      </p>
+      {privacy?.rejected ? (
+        <p className="text-ui-sm text-danger">
+          The policy rejected this query before it ran. No data was returned.
+        </p>
+      ) : rows.length > 0 ? (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-ui-sm">
+          {rows.map((row) => (
+            <div key={row.label} className="contents">
+              <dt className="text-muted-foreground">{row.label}</dt>
+              <dd className="min-w-0">{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="text-ui-sm text-muted-foreground">No data was masked or removed.</p>
+      )}
+      <p className="text-ui-xs text-muted-foreground">
+        Only column names and counts are recorded, never the values.
+      </p>
+    </div>
   );
 }
 
@@ -79,7 +188,7 @@ export function ActivityTable({ items }: { items: ActivityItem[] }) {
                     key={item.id}
                     type="button"
                     role="row"
-                    aria-label={`${item.tool}, ${item.status}, ${formatRelativeTime(item.createdAt)}`}
+                    aria-label={`${item.tool}, ${item.status}${privacyAriaLabel(item.privacy)}, ${formatRelativeTime(item.createdAt)}`}
                     onClick={() => setSelected(item)}
                     className={[
                       "absolute left-0 top-0 grid w-full grid-cols-[minmax(75px,0.8fr)_minmax(90px,1fr)_minmax(80px,0.8fr)] items-center gap-2 border-b border-border px-2 text-left text-ui-xs transition-colors hover:bg-muted/60 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-ring sm:grid-cols-[minmax(96px,0.8fr)_minmax(80px,0.65fr)_minmax(130px,1.1fr)_minmax(130px,1.2fr)_72px_64px_90px] sm:gap-2 sm:px-3 sm:text-ui-xs",
@@ -117,8 +226,9 @@ export function ActivityTable({ items }: { items: ActivityItem[] }) {
                     <span className="hidden font-mono text-muted-foreground sm:inline-block">
                       {item.rows ?? ""}
                     </span>
-                    <span>
+                    <span className="flex items-center gap-1.5">
                       <StatusBadge status={item.status} />
+                      <PrivacyMarker privacy={item.privacy} />
                     </span>
                   </button>
                 );
@@ -177,6 +287,11 @@ export function ActivityTable({ items }: { items: ActivityItem[] }) {
                 {selected.durationMs === null ? "—" : `${selected.durationMs} ms`}
               </Detail>
               <Detail label="Rows returned">{selected.rows ?? "—"}</Detail>
+              {selected.privacyMode && (
+                <Detail label="Privacy">
+                  <PrivacyDetails item={selected} />
+                </Detail>
+              )}
               {selected.error && (
                 <Detail label="Error">
                   <pre className="whitespace-pre-wrap rounded-md border border-danger/30 bg-danger-subtle p-2 font-mono text-ui-xs text-destructive">
@@ -196,7 +311,7 @@ export function ActivityTable({ items }: { items: ActivityItem[] }) {
                   </pre>
                 </Detail>
               )}
-              {!selected.error && !selected.hint && !selected.args && (
+              {!selected.error && !selected.hint && !selected.args && !selected.privacyMode && (
                 <p className="text-ui-xs text-muted-foreground">
                   No additional details were recorded for this event.
                 </p>

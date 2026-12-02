@@ -13,6 +13,8 @@ export const activityFilterSchema = z.object({
   status: z.enum(["success", "error", "timeout", "blocked"]).optional(),
   tool: z.string().trim().min(1).max(128).optional(),
   source: z.enum(["mcp", "app"]).optional(),
+  /** protected: the privacy policy masked, hashed or removed data; rejected: it refused the query. */
+  privacy: z.enum(["protected", "rejected"]).optional(),
   from: isoDate,
   to: isoDate,
 });

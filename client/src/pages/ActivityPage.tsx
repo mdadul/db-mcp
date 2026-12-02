@@ -23,6 +23,7 @@ import {
   exportActivity,
   getActivity,
   getDailyActivityStats,
+  type ActivityPrivacyFilter,
   type ActivitySource,
   type ActivityStatus,
 } from "@/features/activity/api/activityApi";
@@ -47,12 +48,19 @@ const SOURCE_OPTIONS = [
   { value: "app", label: "You" },
   { value: "all", label: "All" },
 ] as const;
+const PRIVACY_OPTIONS = [
+  { value: "all", label: "All queries" },
+  { value: "protected", label: "Data protected" },
+  { value: "rejected", label: "Rejected by policy" },
+] as const;
+type PrivacyFilter = (typeof PRIVACY_OPTIONS)[number]["value"];
 
 export function ActivityPage() {
   // Links from a connection ("AI activity") pass databaseId and source in the URL.
   const [searchParams] = useSearchParams();
   const [databaseId, setDatabaseId] = useState(() => searchParams.get("databaseId") ?? "all");
   const [status, setStatus] = useState("all");
+  const [privacy, setPrivacy] = useState<PrivacyFilter>("all");
   const [tool, setTool] = useState("");
   const [search, setSearch] = useState("");
   const [source, setSource] = useState<(typeof SOURCE_OPTIONS)[number]["value"]>(
@@ -68,7 +76,7 @@ export function ActivityPage() {
   });
   const databases = useQuery({ queryKey: ["databases"], queryFn: databaseApi.list });
   const activity = useQuery({
-    queryKey: ["activity", { databaseId, status, tool, source, range, offset }],
+    queryKey: ["activity", { databaseId, status, privacy, tool, source, range, offset }],
     queryFn: () =>
       getActivity({
         limit: PAGE_SIZE,
@@ -76,6 +84,7 @@ export function ActivityPage() {
         ...(rangeStart(range) ? { from: rangeStart(range) } : {}),
         ...(databaseId !== "all" ? { databaseId } : {}),
         ...(status !== "all" ? { status: status as ActivityStatus } : {}),
+        ...(privacy !== "all" ? { privacy: privacy as ActivityPrivacyFilter } : {}),
         ...(tool.trim() ? { tool: tool.trim() } : {}),
         ...(source !== "all" ? { source: source as ActivitySource } : {}),
       }),
@@ -86,6 +95,7 @@ export function ActivityPage() {
       const { blob, truncated } = await exportActivity(format, {
         ...(databaseId !== "all" ? { databaseId } : {}),
         ...(status !== "all" ? { status: status as ActivityStatus } : {}),
+        ...(privacy !== "all" ? { privacy: privacy as ActivityPrivacyFilter } : {}),
         ...(tool.trim() ? { tool: tool.trim() } : {}),
         ...(source !== "all" ? { source: source as ActivitySource } : {}),
         ...(rangeStart(range) ? { from: rangeStart(range) } : {}),
@@ -304,6 +314,33 @@ export function ActivityPage() {
           </Select>
         </label>
         <label className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground">
+          Privacy
+          <Select
+            value={privacy}
+            onValueChange={(value) => {
+              setPrivacy((value ?? "all") as PrivacyFilter);
+              setOffset(0);
+            }}
+          >
+            <SelectTrigger className="h-7 w-full" aria-label="Filter by privacy outcome">
+              <SelectValue>
+                {(value: PrivacyFilter) =>
+                  PRIVACY_OPTIONS.find((option) => option.value === value)?.label ?? value
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {PRIVACY_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </label>
+        <label className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground">
           Tool
           <Input
             value={tool}
@@ -345,13 +382,19 @@ export function ActivityPage() {
             JSON
           </Button>
         </div>
-        {(databaseId !== "all" || status !== "all" || tool || search || source !== "all") && (
+        {(databaseId !== "all" ||
+          status !== "all" ||
+          privacy !== "all" ||
+          tool ||
+          search ||
+          source !== "all") && (
           <Button
             size="sm"
             variant="ghost"
             onClick={() => {
               setDatabaseId("all");
               setStatus("all");
+              setPrivacy("all");
               setTool("");
               setSearch("");
               setSource("all");
