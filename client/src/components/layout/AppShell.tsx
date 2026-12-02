@@ -9,12 +9,13 @@ import {
   FolderOpen,
   Keyboard,
   PanelLeft,
+  PanelLeftClose,
   Plus,
   RotateCw,
   Settings,
   Users,
 } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -32,6 +33,7 @@ import { Kbd } from "@/components/ui/Kbd";
 import { ShortcutSheet } from "@/components/ui/ShortcutSheet";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { databaseApi } from "@/features/databases/api/databaseApi";
 import { formatShortcut, getShortcut, shortcutOsForPlatform } from "@/lib/shortcuts";
 import { platform } from "@/platform";
 import { useRestartServer, useServerInfo, useSettings } from "@/platform/hooks";
@@ -47,17 +49,23 @@ const navigation = [
   { to: "/activity", label: "Activity", icon: Activity, shortcut: "gotoActivity" },
   { to: "/settings", label: "Settings", icon: Settings, shortcut: "gotoSettings" },
 ] as const;
+const primaryNavigation = navigation.slice(0, 3);
 
 /** Fixed desktop window chrome, navigation rail, status controls, and command palette. */
 export function AppShell() {
   const [railExpanded, setRailExpanded] = useState(
     () => localStorage.getItem(RAIL_EXPANDED_KEY) === "true",
   );
+  const [isNarrowWindow, setIsNarrowWindow] = useState(
+    () => window.matchMedia("(max-width: 1099px)").matches,
+  );
+  const [narrowRailExpanded, setNarrowRailExpanded] = useState<boolean | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [platformName, setPlatformName] = useState<string>();
   const { data: serverInfo } = useServerInfo();
   const { data: settings } = useSettings();
+  const { data: databases } = useQuery({ queryKey: ["databases"], queryFn: databaseApi.list });
   const { data: customThemes = [], isSuccess: customThemesLoaded } = useQuery({
     queryKey: ["platform", "custom-themes"],
     queryFn: async () =>
@@ -76,12 +84,40 @@ export function AppShell() {
   const queryClient = useQueryClient();
   const location = useLocation();
   const isMac = platformName === "macos";
+  const railIsExpanded = isNarrowWindow ? (narrowRailExpanded ?? false) : railExpanded;
   const os = shortcutOsForPlatform(
     platformName === "macos" || platformName === "windows" || platformName === "linux"
       ? platformName
       : undefined,
   );
   const onConnections = location.pathname.startsWith("/connections");
+  const route = location.pathname.match(/^\/connections\/([^/]+)(\/edit)?$/);
+  const showConnectionActions =
+    location.pathname === "/connections" || Boolean(route?.[1] && !route[2] && route[1] !== "new");
+  const routeConnection =
+    route?.[1] && route[1] !== "new"
+      ? databases?.find((database) => database.id === route[1])
+      : undefined;
+  const sectionName = location.pathname.startsWith("/connections")
+    ? "Connections"
+    : location.pathname.startsWith("/ai-clients")
+      ? "AI Clients"
+      : location.pathname.startsWith("/activity")
+        ? "Activity"
+        : "Settings";
+  const detailCrumb =
+    location.pathname === "/connections/new"
+      ? "New connection"
+      : route?.[2] && routeConnection
+        ? `${routeConnection.name} / Edit`
+        : routeConnection?.name;
+  const toggleRail = useCallback(() => {
+    if (isNarrowWindow) {
+      setNarrowRailExpanded((value) => !(value ?? false));
+      return;
+    }
+    setRailExpanded((value) => !value);
+  }, [isNarrowWindow]);
 
   useEffect(() => {
     void platform.getAppInfo().then((info) => setPlatformName(info.platform));
@@ -113,6 +149,23 @@ export function AppShell() {
   }, [railExpanded]);
 
   useEffect(() => {
+    const mediaQuery = window.matchMedia("(max-width: 1099px)");
+    const onWindowWidthChange = (event: MediaQueryListEvent) => {
+      setIsNarrowWindow(event.matches);
+      setNarrowRailExpanded(null);
+    };
+    const onWindowResize = () => {
+      if (mediaQuery.matches) setNarrowRailExpanded(null);
+    };
+    mediaQuery.addEventListener("change", onWindowWidthChange);
+    window.addEventListener("resize", onWindowResize);
+    return () => {
+      mediaQuery.removeEventListener("change", onWindowWidthChange);
+      window.removeEventListener("resize", onWindowResize);
+    };
+  }, []);
+
+  useEffect(() => {
     registerCustomThemes(customThemes);
     if (!settings || (!builtInThemeIds.has(settings.themeId) && !customThemesLoaded))
       return undefined;
@@ -129,7 +182,7 @@ export function AppShell() {
       if (!mod || event.altKey) return;
       if (event.key === "\\") {
         event.preventDefault();
-        setRailExpanded((value) => !value);
+        toggleRail();
         return;
       }
       if (event.key === ",") {
@@ -137,7 +190,11 @@ export function AppShell() {
         navigate("/settings");
         return;
       }
-      if (/^[1-5]$/.test(event.key)) {
+      if (
+        /^\d$/.test(event.key) &&
+        Number(event.key) > 0 &&
+        Number(event.key) <= navigation.length
+      ) {
         event.preventDefault();
         navigate(navigation[Number(event.key) - 1].to);
         return;
@@ -162,7 +219,7 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [navigate]);
+  }, [navigate, toggleRail]);
 
   useEffect(() => {
     const preventChromeContextMenu = (event: MouseEvent) => {
@@ -193,7 +250,6 @@ export function AppShell() {
       : serverInfo?.state === "healthy"
         ? "Running"
         : (serverInfo?.state ?? "Connecting");
-  const serverLabel = `${serverState} · 127.0.0.1:${port}`;
   const serverTitle = `Server ${serverState} at 127.0.0.1:${port}`;
   const paletteShortcut = formatShortcut(getShortcut("commandPalette").keys, os);
   const toggleRailShortcut = formatShortcut(getShortcut("toggleNavigation").keys, os);
@@ -207,169 +263,256 @@ export function AppShell() {
       toast.error("Could not copy MCP URL");
     }
   };
-
-  return (
-    <div className="app-window flex-row bg-background text-foreground">
-      <aside
-        className={`app-sidebar flex shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar transition-[width] duration-150 ease-out ${railExpanded ? "w-[220px]" : "w-14"}`}
-        aria-label="Main navigation"
-      >
-        <div
-          data-tauri-drag-region
-          className="h-11 shrink-0 border-b border-sidebar-border"
-          aria-hidden="true"
-        />
-        <div
-          className={`flex min-h-(--control-h-lg) shrink-0 items-center ${railExpanded ? "gap-2.5 px-3" : "justify-center px-2"}`}
-        >
-          <BrandMark title={railExpanded ? undefined : "DB MCP"} decorative={railExpanded} />
-          {railExpanded && (
-            <div className="min-w-0">
-              <p className="truncate text-ui font-semibold">DB MCP</p>
-              <p className="text-ui-xs leading-tight text-muted-foreground">
-                Safe database access for AI tools
-              </p>
-            </div>
-          )}
-        </div>
-        <nav aria-label="Primary" className="flex flex-1 flex-col gap-1 overflow-y-auto p-2 pt-3">
-          {railExpanded && (
-            <p className="px-2 pb-1 text-ui-xs font-semibold uppercase tracking-wider text-text-subtle">
-              Workspace
-            </p>
-          )}
-          {navigation.map(({ to, label, icon: Icon, shortcut }) => {
-            const link = (
-              <NavLink
-                to={to}
-                aria-label={label}
-                className={({ isActive }) =>
-                  `flex items-center rounded-md text-ui transition-colors focus-visible:outline-2 focus-visible:outline-ring ${railExpanded ? "min-h-9 gap-2.5 px-2" : "mx-auto size-10 justify-center"} ${isActive ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground"}`
-                }
-              >
-                <Icon className="size-4 shrink-0" aria-hidden="true" />
-                {railExpanded && (
-                  <>
-                    <span className="min-w-0 flex-1 truncate">{label}</span>
-                    <Kbd className="ml-auto">{formatShortcut(getShortcut(shortcut).keys, os)}</Kbd>
-                  </>
-                )}
-              </NavLink>
-            );
-            return railExpanded ? (
-              <Fragment key={to}>{link}</Fragment>
-            ) : (
-              <Tooltip
-                key={to}
-                content={`${label} · ${formatShortcut(getShortcut(shortcut).keys, os)}`}
-                side="right"
-              >
-                {link}
-              </Tooltip>
-            );
-          })}
-        </nav>
-        <div className="border-t border-sidebar-border p-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <button
-                  type="button"
-                  title={serverTitle}
-                  aria-label={`${serverTitle}. Server and navigation options`}
-                  className={`rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring ${railExpanded ? "flex min-h-9 w-full items-center gap-2 px-2 text-ui-xs" : "mx-auto flex size-10 items-center justify-center"}`}
-                >
-                  <StatusDot state={status} />
-                  {railExpanded && (
-                    <>
-                      <span className="min-w-0 flex-1 truncate text-left">{serverLabel}</span>
-                      <EllipsisVertical className="size-3.5 shrink-0" />
-                    </>
-                  )}
-                </button>
-              }
+  const settingsLink = (
+    <NavLink
+      to={navigation[3].to}
+      aria-label={navigation[3].label}
+      className={({ isActive }) =>
+        `group relative flex items-center rounded-md text-ui transition-colors focus-visible:outline-2 focus-visible:outline-ring ${railIsExpanded ? "min-h-9 gap-2.5 px-2" : "mx-auto size-10 justify-center"} ${isActive ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground"}`
+      }
+    >
+      {({ isActive }) => (
+        <>
+          {isActive && (
+            <span
+              className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-primary"
+              aria-hidden="true"
             />
-            <DropdownMenuContent side="right" align="end" className="w-auto min-w-56">
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>{`Local server · ${serverState}`}</DropdownMenuLabel>
-                <DropdownMenuItem onClick={() => restartServer.mutate()}>
-                  <RotateCw className="size-3.5" />
-                  Restart server
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void copyMcpUrl()}>
-                  <Copy className="size-3.5" />
-                  Copy MCP URL
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void platform.openLogsDir()}>
-                  <FolderOpen className="size-3.5" />
-                  Open logs folder
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => setRailExpanded((value) => !value)}>
-                <PanelLeft className="size-3.5" />
-                {railExpanded ? "Hide labels" : "Show labels"}
-                <Kbd className="ml-auto">{toggleRailShortcut}</Kbd>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setShortcutsOpen(true)}>
-                <Keyboard className="size-3.5" />
-                Keyboard shortcuts<Kbd className="ml-auto">{shortcutsShortcut}</Kbd>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </aside>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header
-          data-tauri-drag-region
-          className={`flex h-11 shrink-0 items-center gap-3 border-b border-border bg-surface px-3 ${isMac && !railExpanded ? "pl-[76px]" : ""}`}
-        >
-          <div data-tauri-drag-region className="min-w-0 flex-1" aria-hidden="true" />
-          {onConnections && (
+          )}
+          <Settings className="size-4 shrink-0" aria-hidden="true" />
+          {railIsExpanded && (
             <>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Refresh connections"
-                title="Refresh connections"
-                onClick={() => void queryClient.invalidateQueries({ queryKey: ["databases"] })}
-              >
-                <RotateCw />
-              </Button>
-              <Button size="sm" onClick={() => navigate("/connections/new")}>
-                <Plus data-icon="inline-start" />
-                New connection
-              </Button>
+              <span className="min-w-0 flex-1 truncate">Settings</span>
+              <Kbd className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                {formatShortcut(getShortcut("gotoSettings").keys, os)}
+              </Kbd>
             </>
           )}
-          <button
-            type="button"
-            className="flex h-7 items-center gap-2 rounded-md border border-border bg-background px-2 text-ui-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            onClick={() => setPaletteOpen(true)}
-            aria-label="Open command palette"
+        </>
+      )}
+    </NavLink>
+  );
+
+  return (
+    <div className="app-window flex-col bg-background text-foreground">
+      <header
+        data-tauri-drag-region
+        className="flex h-11 shrink-0 items-center gap-2 border-b border-sidebar-border bg-sidebar px-3"
+      >
+        {isMac && <div data-tauri-drag-region className="w-[76px] shrink-0" aria-hidden="true" />}
+        <Tooltip content={`${railIsExpanded ? "Hide" : "Show"} sidebar · ${toggleRailShortcut}`}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={railIsExpanded ? "Hide sidebar" : "Show sidebar"}
+            onClick={toggleRail}
+            className="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
           >
-            <CommandIcon className="size-3.5" />
-            <span>Search</span>
-            <Kbd>{paletteShortcut}</Kbd>
-          </button>
-        </header>
-        {(serverInfo?.state === "unhealthy" || serverInfo?.state === "restarting") && (
-          <div
-            role="status"
-            className="flex h-8 shrink-0 items-center gap-2 border-b border-warning/30 bg-warning-subtle px-4 text-ui-sm"
-          >
-            <StatusDot state="warning" />
-            {serverInfo.state === "restarting"
-              ? "Local server is restarting…"
-              : "Local server is responding slowly."}
-          </div>
+            {railIsExpanded ? <PanelLeftClose /> : <PanelLeft />}
+          </Button>
+        </Tooltip>
+        <div className="flex min-w-0 items-center gap-2 text-ui-sm">
+          {detailCrumb ? (
+            <>
+              <NavLink
+                to="/connections"
+                className="shrink-0 text-muted-foreground hover:text-foreground"
+              >
+                {sectionName}
+              </NavLink>
+              <span className="text-text-subtle" aria-hidden="true">
+                /
+              </span>
+              <span className="truncate font-medium text-foreground">{detailCrumb}</span>
+            </>
+          ) : (
+            <span className="truncate font-medium text-foreground">{sectionName}</span>
+          )}
+        </div>
+        <div data-tauri-drag-region className="min-w-0 flex-1 self-stretch" aria-hidden="true" />
+        {showConnectionActions && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Refresh connections"
+              title="Refresh connections"
+              onClick={() => void queryClient.invalidateQueries({ queryKey: ["databases"] })}
+            >
+              <RotateCw />
+            </Button>
+          </>
         )}
-        <main
-          className={`app-content min-w-0 flex-1 ${onConnections ? "workbench-pane" : ""}`}
-          data-layout={onConnections ? "workbench" : "standard"}
+        <button
+          type="button"
+          className="flex size-7 shrink-0 items-center justify-center gap-2 rounded-md border border-border bg-background px-2 text-ui-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:w-auto"
+          onClick={() => setPaletteOpen(true)}
+          aria-label="Open command palette"
         >
-          <Outlet />
-        </main>
+          <CommandIcon className="size-3.5" />
+          <span className="hidden lg:inline">Search or jump to…</span>
+          <Kbd className="hidden lg:inline-flex">{paletteShortcut}</Kbd>
+        </button>
+      </header>
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <aside
+          className={`app-sidebar flex shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar transition-[width] duration-150 ease-out ${railIsExpanded ? "w-[220px]" : "w-14"}`}
+          aria-label="Main navigation"
+        >
+          <div
+            className={`flex h-12 shrink-0 items-center pt-1 ${railIsExpanded ? "gap-2.5 px-3" : "justify-center px-2"}`}
+          >
+            <BrandMark title={railIsExpanded ? undefined : "DB MCP"} decorative={railIsExpanded} />
+            {railIsExpanded && <p className="truncate text-ui font-semibold">DB MCP</p>}
+          </div>
+          <nav
+            aria-label="Primary"
+            className="flex flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto p-2 pt-2"
+          >
+            {primaryNavigation.map(({ to, label, icon: Icon, shortcut }) => {
+              const link = (
+                <NavLink
+                  to={to}
+                  aria-label={label}
+                  className={({ isActive }) =>
+                    `group relative flex items-center rounded-md text-ui transition-colors focus-visible:outline-2 focus-visible:outline-ring ${railIsExpanded ? "min-h-9 gap-2.5 px-2" : "mx-auto size-10 justify-center"} ${isActive ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground"}`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      {isActive && (
+                        <span
+                          className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-primary"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <Icon className="size-4 shrink-0" aria-hidden="true" />
+                      {railIsExpanded && (
+                        <>
+                          <span className="min-w-0 flex-1 truncate">{label}</span>
+                          <Kbd className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                            {formatShortcut(getShortcut(shortcut).keys, os)}
+                          </Kbd>
+                        </>
+                      )}
+                    </>
+                  )}
+                </NavLink>
+              );
+              return railIsExpanded ? (
+                <Fragment key={to}>{link}</Fragment>
+              ) : (
+                <Tooltip
+                  key={to}
+                  content={`${label} · ${formatShortcut(getShortcut(shortcut).keys, os)}`}
+                  side="right"
+                >
+                  {link}
+                </Tooltip>
+              );
+            })}
+          </nav>
+          <div className="border-t border-sidebar-border p-2">
+            {railIsExpanded ? (
+              settingsLink
+            ) : (
+              <Tooltip
+                content={`Settings · ${formatShortcut(getShortcut("gotoSettings").keys, os)}`}
+                side="right"
+              >
+                {settingsLink}
+              </Tooltip>
+            )}
+            <div className="mt-1 flex items-center gap-1">
+              <DropdownMenu>
+                <Tooltip
+                  content={
+                    railIsExpanded ? serverTitle : `Server ${serverState} · 127.0.0.1:${port}`
+                  }
+                  side="right"
+                >
+                  <DropdownMenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        title={serverTitle}
+                        aria-label={`${serverTitle}. Server options`}
+                        className={`rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring ${railIsExpanded ? "flex min-h-9 min-w-0 flex-1 items-center gap-2 px-2 text-ui-xs" : "mx-auto flex size-10 items-center justify-center"}`}
+                      >
+                        <StatusDot state={status} />
+                        {railIsExpanded && (
+                          <span className="flex min-w-0 flex-1 flex-col items-start leading-tight">
+                            <span className="truncate text-ui-sm text-foreground">
+                              {serverState}
+                            </span>
+                            <span className="truncate font-mono text-ui-xs text-muted-foreground">
+                              127.0.0.1:{port}
+                            </span>
+                          </span>
+                        )}
+                        {railIsExpanded && <EllipsisVertical className="size-3.5 shrink-0" />}
+                      </button>
+                    }
+                  />
+                </Tooltip>
+                <DropdownMenuContent side="right" align="end" className="w-auto min-w-56">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>{`Local server · ${serverState}`}</DropdownMenuLabel>
+                    <DropdownMenuItem onClick={() => restartServer.mutate()}>
+                      <RotateCw className="size-3.5" />
+                      Restart server
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => void copyMcpUrl()}>
+                      <Copy className="size-3.5" />
+                      Copy MCP URL
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => void platform.openLogsDir()}>
+                      <FolderOpen className="size-3.5" />
+                      Open logs folder
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => setShortcutsOpen(true)}>
+                    <Keyboard className="size-3.5" />
+                    Keyboard shortcuts<Kbd className="ml-auto">{shortcutsShortcut}</Kbd>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {railIsExpanded && (
+                <Tooltip content="Copy MCP URL" side="right">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Copy MCP URL"
+                    onClick={() => void copyMcpUrl()}
+                    className="shrink-0 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+                  >
+                    <Copy />
+                  </Button>
+                </Tooltip>
+              )}
+            </div>
+          </div>
+        </aside>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {(serverInfo?.state === "unhealthy" || serverInfo?.state === "restarting") && (
+            <div
+              role="status"
+              className="flex h-8 shrink-0 items-center gap-2 border-b border-warning/30 bg-warning-subtle px-4 text-ui-sm"
+            >
+              <StatusDot state="warning" />
+              {serverInfo.state === "restarting"
+                ? "Local server is restarting…"
+                : "Local server is responding slowly."}
+            </div>
+          )}
+          <main
+            className={`app-content min-w-0 flex-1 ${onConnections ? "workbench-pane" : ""}`}
+            data-layout={onConnections ? "workbench" : "standard"}
+          >
+            <Outlet />
+          </main>
+        </div>
       </div>
       {paletteOpen && (
         <div

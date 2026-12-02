@@ -185,9 +185,9 @@
     height: auto !important;
     min-height: var(--control-h-lg) !important;
   }
-  .app-window > div > header[data-tauri-drag-region] {
-    height: auto;
-    min-height: var(--control-h-lg);
+  .app-window > header[data-tauri-drag-region] {
+    height: 44px;
+    min-height: 44px;
   }
   .workbench-pane [class*="border-b"].h-9 {
     height: auto;
@@ -305,7 +305,7 @@
   display: flex;
   width: 100%;
   height: 100%;
-  flex-direction: row;
+  flex-direction: column;
   overflow: hidden;
 }
 .app-content {
@@ -400,13 +400,5 @@
   }
   .settings-row-control > * {
     max-width: 100%;
-  }
-}
-@media (max-width: 1099px) {
-  .app-sidebar[data-auto-collapsed="true"] {
-    width: 52px;
-  }
-  .app-sidebar[data-auto-collapsed="true"] .sidebar-label {
-    display: none;
   }
 }

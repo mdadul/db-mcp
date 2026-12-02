@@ -34,7 +34,7 @@ export const shortcuts: readonly ShortcutDefinition[] = [
   {
     id: "toggleNavigation",
     keys: "Mod+\\",
-    label: "Show or hide navigation labels",
+    label: "Show or hide the sidebar",
     group: "Navigation",
   },
   { id: "gotoConnections", keys: "Mod+1", label: "Go to Connections", group: "Navigation" },
