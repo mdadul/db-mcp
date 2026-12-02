@@ -83,7 +83,9 @@ await build({
   sourcemap: false,
   external: optionalExternal,
   banner: {
-    js: 'import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);',
+    // Aliased so it cannot collide with a bundled module that imports createRequire itself
+    // (esbuild keeps node: imports as top-level import statements next to this banner).
+    js: 'import { createRequire as __dbMcpCreateRequire } from "node:module";\nconst require = __dbMcpCreateRequire(import.meta.url);',
   },
 });
 

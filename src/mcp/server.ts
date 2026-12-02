@@ -65,7 +65,7 @@ function registerTools(server: McpServer) {
     "execute_read_query",
     {
       description:
-        "Execute a read-only SQL query (SELECT, EXPLAIN, DESCRIBE, SHOW). Write operations are blocked. A LIMIT is automatically injected if omitted. Use the 'limit' argument to control row count (default 100, max 1000). Pass 'database_id' from list_databases.",
+        "Execute a read-only SQL query (SELECT, EXPLAIN, DESCRIBE, SHOW). Write operations are blocked. A LIMIT is automatically injected if omitted. Use the 'limit' argument to control row count (default 100, max 1000; the global policy may set a lower ceiling). Pass 'database_id' from list_databases. Results pass through the global privacy policy: sensitive columns may be masked, hashed or removed, and queries that reference blocked columns in any clause are rejected. The 'privacy' field in the result lists what was protected.",
       inputSchema: {
         database_id: z.string().describe("The database ID returned by list_databases."),
         query: z.string().describe("The SQL query to execute."),
@@ -80,19 +80,34 @@ function registerTools(server: McpServer) {
     },
     async ({ database_id, query, limit }) => {
       try {
-        const text = await executeReadQuery(database_id, query, limit);
-        const isError = text.includes('"error"');
+        const { payload, isError } = await executeReadQuery(database_id, query, limit);
         logToolCall("execute_read_query", isError ? "error" : "success", database_id, {
           database_id,
           query,
           limit,
         });
-        return { content: [{ type: "text", text }] };
+        return {
+          ...(isError ? { isError: true } : {}),
+          content: [{ type: "text", text: JSON.stringify(payload) }],
+        };
       } catch (err) {
         logToolCall("execute_read_query", "error", database_id, { database_id, query, limit });
+        // Never echo a raw driver error: it can contain row values.
+        console.error(
+          "[MCP] execute_read_query failed",
+          err instanceof Error ? err.name : "unknown",
+        );
         return {
           isError: true,
-          content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "The query could not be run.",
+                hint: "Check the database_id with list_databases and try again. If it keeps failing, ask the user to test the connection in DB MCP.",
+              }),
+            },
+          ],
         };
       }
     },

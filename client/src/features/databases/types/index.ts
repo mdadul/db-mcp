@@ -12,6 +12,20 @@ export type {
   BrowseRowsResult,
 } from "@server/api/routes/databases/types.ts";
 export { DB_ENGINE_TYPES } from "@server/api/routes/databases/types.ts";
+export {
+  CATEGORY_EXAMPLES,
+  CATEGORY_LABELS,
+  COLUMN_ACTIONS,
+  LIMIT_BOUNDS,
+  MAX_COLUMN_RULES,
+  MAX_HIDDEN_TABLES,
+  MODE_CATEGORY_DEFAULTS,
+  PII_CATEGORIES,
+  PRIVACY_MODES,
+  type ColumnAction,
+  type PiiCategory,
+  type PrivacyMode,
+} from "@server/privacy/constants.ts";
 import type { DbEngineType } from "@server/api/routes/databases/types.ts";
 
 // ---------------------------------------------------------------------------

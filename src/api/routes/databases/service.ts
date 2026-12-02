@@ -904,7 +904,7 @@ export async function executeQueryStructured(
   id: string,
   query: string,
   limit?: number,
-  source: "mcp" | "app" = "mcp",
+  source: "mcp" | "app" = "app",
 ): Promise<StructuredQueryResult> {
   const row = await findOrThrow(id);
   if (row.status !== "enabled") {
@@ -924,7 +924,7 @@ export async function executeQueryStructured(
         : "Only SELECT, EXPLAIN, SHOW, and DESCRIBE statements are allowed. Write operations are blocked.";
     await db.insert(queryLogs).values({
       databaseConnectionId: row.id,
-      query,
+      query: row.type === "mongodb" ? (sanitizeToolArgs(query) ?? "") : sanitizeQuery(query),
       executionTimeMs: 0,
       rowCount: null,
       status: "blocked",
@@ -1055,44 +1055,6 @@ export async function getDatabaseLogs(id: string, limit = 50): Promise<QueryLogI
 }
 
 // ---------------------------------------------------------------------------
-// MCP-facing text output query execution
+// MCP-facing query execution lives in src/privacy/protectedQuery.ts: every result an AI
+// client receives goes through the privacy engine there.
 // ---------------------------------------------------------------------------
-
-export async function executeReadQuery(id: string, query: string, limit?: number): Promise<string> {
-  const row = await findOrThrow(id);
-
-  // Validate read-only before hitting the DB
-  try {
-    assertReadOnly(query, row.type as DbEngineType);
-  } catch (err) {
-    return JSON.stringify({
-      error: err instanceof Error ? err.message : String(err),
-      hint:
-        row.type === "mongodb"
-          ? 'MongoDB queries must be a JSON DSL: {"collection":"orders","filter":{},"projection":{},"sort":{},"limit":20}. Write/code-executing operators are blocked.'
-          : "Only SELECT, EXPLAIN, SHOW, and DESCRIBE statements are allowed. Write operations (INSERT, UPDATE, DELETE, DROP, etc.) are blocked.",
-    });
-  }
-
-  const res = await executeQueryStructured(id, query, limit);
-  if (!res.success) {
-    return JSON.stringify({
-      error: res.error,
-      hint:
-        row.type === "mongodb"
-          ? "Check your collection name and filter syntax. Use get_table_schema to see inferred fields and indexes."
-          : "Check your SQL syntax and column/table names. Use get_table_schema to verify the schema.",
-    });
-  }
-  const effectiveLimit = limit ?? MAX_ROWS;
-  const isTruncated = res.truncated;
-  return JSON.stringify({
-    row_count: res.rowCount,
-    truncated: isTruncated,
-    columns: res.columns.map((column) => column.name),
-    rows: res.rows,
-    hint: isTruncated
-      ? `Results capped at ${effectiveLimit} rows. Pass a higher 'limit' (max 1000) or add WHERE/LIMIT to your query.`
-      : `Query returned ${res.rowCount} row(s). Use get_table_schema to explore table structure.`,
-  });
-}

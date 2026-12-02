@@ -2,6 +2,9 @@ import { eq } from "drizzle-orm";
 
 import { db } from "../../db/client.ts";
 import { databaseConnections } from "../../db/schema.ts";
+import { sanitizeErrorMessage, scanText } from "../../privacy/engine.ts";
+import { decideColumn, tableMatches } from "../../privacy/rules.ts";
+import { getGlobalPolicy } from "../../privacy/store.ts";
 import { getExecutor } from "../../services/connPool.ts";
 import type { DbConfig } from "../../services/dbExecutor.ts";
 import { parseRedshiftDistKey, splitQualifiedTableName } from "./redshiftMeta.ts";
@@ -49,6 +52,26 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
       error: `Database "${conn.name}" is disabled.`,
       hint: "Ask the user to enable the database in DB MCP (Connections) before querying.",
     });
+
+  const policy = await getGlobalPolicy();
+  if (policy.hiddenTables.some((hidden) => tableMatches(hidden, tableName))) {
+    if (conn.type === "mongodb") {
+      return JSON.stringify({
+        database: conn.name,
+        type: conn.type,
+        privacy_mode: policy.mode,
+        table: tableName,
+        columns: [],
+        indexes: [],
+        foreignKeys: [],
+        hint: "This collection is empty (or the field sample was too small to infer any columns). Confirm the collection name via get_database_schema.",
+      });
+    }
+    return JSON.stringify({
+      error: `Table "${tableName}" not found in database "${conn.name}".`,
+      hint: "Call get_database_schema to list available table names.",
+    });
+  }
 
   const executor = await getExecutor(conn.id, conn as DbConfig);
 
@@ -255,7 +278,7 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
     }
   } catch (err: unknown) {
     const rawMsg = err instanceof Error ? err.message : String(err);
-    const cleanMsg = rawMsg.replace(/password=['"][^'"]*['"]/gi, "password=***");
+    const cleanMsg = sanitizeErrorMessage(rawMsg, policy);
     return JSON.stringify({
       error: cleanMsg,
       database: conn.name,
@@ -273,16 +296,40 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
     });
   }
 
+  // Schema output is metadata, but defaults can be literal values and MongoDB field names come
+  // from sampled documents, so both pass through the privacy policy. Each column also reports the
+  // action the policy applies, so the agent knows up front which columns it cannot use.
+  const protectedColumns = columns.map((column) => {
+    const name =
+      conn.type === "mongodb" ? scanText(policy, column.column_name) : column.column_name;
+    const decision = decideColumn(policy, [tableName], column.column_name);
+    return {
+      ...column,
+      column_name: name,
+      column_default:
+        typeof column.column_default === "string"
+          ? scanText(policy, column.column_default)
+          : column.column_default,
+      ...(decision.action === "allow" ? {} : { privacy: decision.action }),
+    };
+  });
+  const hasProtected = protectedColumns.some((column) => "privacy" in column);
+
   return JSON.stringify({
     database: conn.name,
     type: conn.type,
+    privacy_mode: policy.mode,
     table: tableName,
-    columns,
+    columns: protectedColumns,
     indexes,
     foreignKeys,
     hint:
       conn.type === "mongodb" && columns.length === 0
         ? "This collection is empty (or the field sample was too small to infer any columns). Confirm the collection name via get_database_schema."
-        : "Use execute_read_query to query this table.",
+        : `Use execute_read_query to query this table.${
+            hasProtected
+              ? " Columns with privacy 'block' cannot be selected, filtered, joined or sorted on; 'mask' and 'hash' columns return protected values."
+              : ""
+          }`,
   });
 }

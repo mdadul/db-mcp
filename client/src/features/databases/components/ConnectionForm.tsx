@@ -18,6 +18,7 @@ import { PasswordInput } from "@/components/ui/PasswordInput";
 import { RadioCards } from "@/components/ui/RadioCards";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { privacyApi } from "@/features/privacy/api/privacyApi";
 
 import { databaseApi } from "../api/databaseApi";
 import { createDatabaseFormSchema, updateDatabaseFormSchema } from "../schemas/databaseSchemas";
@@ -96,6 +97,10 @@ export function ConnectionForm({ onSaved, stayOnSave = false }: ConnectionFormPr
     queryFn: () => databaseApi.getById(id ?? ""),
     enabled: isEdit,
   });
+  const privacyQuery = useQuery({
+    queryKey: ["privacy"],
+    queryFn: privacyApi.get,
+  });
   const engine = DB_ENGINES.find((item) => item.type === values.type) ?? DB_ENGINES[0]!;
   const save = useMutation({
     mutationFn: async () => {
@@ -125,8 +130,10 @@ export function ConnectionForm({ onSaved, stayOnSave = false }: ConnectionFormPr
         folder: result.data.folder ?? "",
         description: result.data.description ?? "",
       };
-      if (id) return databaseApi.update(id, { ...input, password: input.password || undefined });
-      return databaseApi.create({ ...input, password: values.password });
+      const connection = id
+        ? await databaseApi.update(id, { ...input, password: input.password || undefined })
+        : await databaseApi.create({ ...input, password: values.password });
+      return connection;
     },
     onSuccess: async (connection) => {
       await queryClient.invalidateQueries({ queryKey: ["databases"] });
@@ -136,8 +143,11 @@ export function ConnectionForm({ onSaved, stayOnSave = false }: ConnectionFormPr
       if (!stayOnSave) navigate(`/connections/${connection.id}`, { replace: true });
     },
     onError: (error) => {
-      if (!(error instanceof FormValidationError))
-        toast.error(error instanceof Error ? error.message : "Could not save connection");
+      if (error instanceof FormValidationError) {
+        if (error.message) toast.error(error.message);
+        return;
+      }
+      toast.error(error instanceof Error ? error.message : "Could not save connection");
     },
   });
 
@@ -310,7 +320,9 @@ export function ConnectionForm({ onSaved, stayOnSave = false }: ConnectionFormPr
           variant="outline"
           size="sm"
           className="ml-3"
-          onClick={() => void connectionQuery.refetch()}
+          onClick={() => {
+            if (connectionQuery.isError) void connectionQuery.refetch();
+          }}
         >
           Retry
         </Button>
@@ -593,6 +605,26 @@ export function ConnectionForm({ onSaved, stayOnSave = false }: ConnectionFormPr
               </div>
             </FormSection>
           )}
+
+          <div className="flex items-center gap-2 rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-ui-sm text-muted-foreground">
+            <ShieldCheck className="size-4 shrink-0 text-muted-foreground" />
+            <span>
+              AI clients see this database through your privacy policy:{" "}
+              {privacyQuery.data
+                ? privacyQuery.data.policy.mode.replace(/^./, (letter) => letter.toUpperCase())
+                : "Loading"}
+              .
+            </span>
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto shrink-0 p-0"
+              onClick={() => navigate("/settings#ai-data-privacy")}
+            >
+              Change in Settings
+            </Button>
+          </div>
 
           <section className="rounded-md border border-border">
             <button

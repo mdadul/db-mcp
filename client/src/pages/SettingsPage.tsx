@@ -10,7 +10,8 @@ import {
   Server,
   ShieldAlert,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -25,6 +26,7 @@ import { SettingsGroup } from "@/components/ui/SettingsGroup";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { Switch } from "@/components/ui/Switch";
+import { GlobalPrivacySettings } from "@/features/privacy/GlobalPrivacySettings";
 import { platform } from "@/platform";
 import { useRestartServer, useServerInfo, useSettings, useUpdateSettings } from "@/platform/hooks";
 import type { AppSettings } from "@/platform/types";
@@ -71,6 +73,26 @@ export function SettingsPage() {
   const [restartConfirm, setRestartConfirm] = useState(false);
   const [portConfirm, setPortConfirm] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const location = useLocation();
+  useEffect(() => {
+    // Links such as "Change in Settings" target a section; it may render after data loads,
+    // so retry for a short while instead of scrolling once on mount.
+    const id = location.hash.slice(1);
+    if (!id) return undefined;
+    let frame = 0;
+    let attempts = 0;
+    const tryScroll = () => {
+      const target = document.getElementById(id);
+      if (target) {
+        target.scrollIntoView({ block: "start" });
+        return;
+      }
+      attempts += 1;
+      if (attempts < 60) frame = requestAnimationFrame(tryScroll);
+    };
+    frame = requestAnimationFrame(tryScroll);
+    return () => cancelAnimationFrame(frame);
+  }, [location.hash, location.key]);
   const logs = useQuery({
     queryKey: ["platform", "server-logs"],
     queryFn: () => platform.readServerLogs(200),
@@ -346,10 +368,16 @@ export function SettingsPage() {
           </SettingsGroup>
         </Section>
 
-        <Section
-          title="Data & privacy"
-          description="Manage the data DB MCP stores on this computer."
-        >
+        <div id="ai-data-privacy" className="scroll-mt-4">
+          <Section
+            title="AI data privacy"
+            description="One policy for every connection. Controls what AI clients receive through MCP. Your own browsing and queries in this app are not filtered."
+          >
+            <GlobalPrivacySettings />
+          </Section>
+        </div>
+
+        <Section title="Local data" description="Manage the data DB MCP stores on this computer.">
           <SettingsGroup>
             <SettingRow
               title="Reset all data"

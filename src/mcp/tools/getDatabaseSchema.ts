@@ -2,6 +2,9 @@ import { eq } from "drizzle-orm";
 
 import { db } from "../../db/client.ts";
 import { databaseConnections } from "../../db/schema.ts";
+import { sanitizeErrorMessage } from "../../privacy/engine.ts";
+import { tableMatches } from "../../privacy/rules.ts";
+import { getGlobalPolicy } from "../../privacy/store.ts";
 import { getExecutor } from "../../services/connPool.ts";
 import type { DbConfig } from "../../services/dbExecutor.ts";
 
@@ -21,6 +24,8 @@ export async function getDatabaseSchema(databaseId: string, filter?: string): Pr
       error: `Database "${conn.name}" is disabled.`,
       hint: "Ask the user to enable the database in DB MCP (Connections) before querying.",
     });
+
+  const policy = await getGlobalPolicy();
 
   const executor = await getExecutor(conn.id, conn as DbConfig);
 
@@ -70,7 +75,7 @@ export async function getDatabaseSchema(databaseId: string, filter?: string): Pr
     }
   } catch (err: unknown) {
     const rawMsg = err instanceof Error ? err.message : String(err);
-    const cleanMsg = rawMsg.replace(/password=['"][^'"]*['"]/gi, "password=***");
+    const cleanMsg = sanitizeErrorMessage(rawMsg, policy);
     return JSON.stringify({ error: cleanMsg, database: conn.name, type: conn.type, tables: [] });
   }
 
@@ -88,14 +93,17 @@ export async function getDatabaseSchema(databaseId: string, filter?: string): Pr
     table_type: string | null;
   }[];
 
-  const visibleTables = filter
-    ? normalizedTables.filter((t) => t.table_name.toLowerCase().includes(filter.toLowerCase()))
-    : normalizedTables;
+  const visibleTables = normalizedTables
+    .filter(
+      (table) => !policy.hiddenTables.some((hidden) => tableMatches(hidden, table.table_name)),
+    )
+    .filter((table) => !filter || table.table_name.toLowerCase().includes(filter.toLowerCase()));
 
   if (visibleTables.length === 0) {
     return JSON.stringify({
       database: conn.name,
       type: conn.type,
+      table_count: 0,
       tables: [],
       hint: filter
         ? `No tables matching "${filter}". Try a broader filter or omit it to list all tables.`

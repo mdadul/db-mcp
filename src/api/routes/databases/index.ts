@@ -2,6 +2,8 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { z } from "zod";
 
+import { PrivacySettingsSchema, PRIVACY_MODES } from "../../../privacy/policy.ts";
+import { runProtectedQuery } from "../../../privacy/protectedQuery.ts";
 import { validationHook } from "../../validation.ts";
 import * as service from "./service.ts";
 import {
@@ -15,6 +17,11 @@ import {
   TestConnectionSchema,
   DuplicateDatabaseSchema,
 } from "./types.ts";
+
+const PrivacyPreviewSchema = ExecuteQuerySchema.extend({
+  /** Optional unsaved policy; preview never needs the Full-mode confirmation because nothing is saved. */
+  policy: PrivacySettingsSchema.extend({ mode: z.enum(PRIVACY_MODES) }).optional(),
+});
 
 export const databaseRoutes = new Hono()
   // List all databases
@@ -97,6 +104,26 @@ export const databaseRoutes = new Hono()
     const { query, limit } = c.req.valid("json");
     return c.json(await service.executeQueryStructured(c.req.param("id"), query, limit, "app"));
   })
+
+  // AI data preview: runs the query through the same path as the MCP tool and returns the
+  // exact payload an AI client would receive. An unsaved policy can be previewed before saving.
+  .post(
+    "/:id/privacy/preview",
+    zValidator("json", PrivacyPreviewSchema, validationHook),
+    async (c) => {
+      const { query, limit, policy } = c.req.valid("json");
+      const result = await runProtectedQuery(c.req.param("id"), query, limit, {
+        source: "app",
+        policy,
+      });
+      return c.json({
+        payload: result.payload,
+        isError: result.isError,
+        report: result.report,
+        executionTimeMs: result.executionTimeMs,
+      });
+    },
+  )
 
   // Get database query audit logs
   .get(
