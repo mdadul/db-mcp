@@ -43,7 +43,12 @@
     "react/no-array-index-key": "warn",
     "eslint/no-console": "warn",
     "promise/catch-or-return": "warn",
-    "jsx-a11y/prefer-tag-over-role": "warn",
+    // The UI uses ARIA roles where a native tag does not fit: div-based virtualized grids
+    // (row, gridcell, columnheader), role="img" on SVG icons, interactive resize handles
+    // (separator), and role="status" live regions that are not form results (<output>).
+    "jsx-a11y/prefer-tag-over-role": "off",
+    // Side-effect stylesheet imports are how Vite loads CSS.
+    "import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }],
     "jsx-a11y/label-has-associated-control": "warn",
     "jsx-a11y/no-autofocus": "warn",
     "jsx-a11y/click-events-have-key-events": "warn",
@@ -52,6 +57,32 @@
     "jsx-a11y/no-static-element-interactions": "warn",
     "jsx-a11y/no-noninteractive-tabindex": "warn"
   },
+  "overrides": [
+    {
+      // The sidecar's stdout/stderr is its log (the desktop shell captures it), and the
+      // build scripts report progress on the console.
+      "files": ["src/**", "scripts/**"],
+      "rules": {
+        "eslint/no-console": "off"
+      }
+    },
+    {
+      // Build scripts search candidates in order and stop at the first match, so their
+      // loops are sequential on purpose.
+      "files": ["scripts/**"],
+      "rules": {
+        "eslint/no-await-in-loop": "off"
+      }
+    },
+    {
+      // Tests run cases in order and assert on values they just checked for presence.
+      "files": ["**/*.test.ts", "**/*.test.mjs"],
+      "rules": {
+        "eslint/no-await-in-loop": "off",
+        "typescript/no-non-null-assertion": "off"
+      }
+    }
+  ],
   "env": {
     "builtin": true,
     "browser": true,

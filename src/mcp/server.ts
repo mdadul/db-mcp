@@ -4,6 +4,13 @@ import { z } from "zod";
 
 import { logToolCall } from "../db/logToolCall.ts";
 import { MAX_ROWS } from "../query/safety.ts";
+import {
+  clientFromInitialize,
+  clientFromUserAgent,
+  decodeSessionId,
+  encodeSessionId,
+  runWithMcpClient,
+} from "./clientIdentity.ts";
 import { executeReadQuery } from "./tools/executeReadQuery.ts";
 import { getDatabaseSchema } from "./tools/getDatabaseSchema.ts";
 import { getTableSchema } from "./tools/getTableSchema.ts";
@@ -65,7 +72,7 @@ function registerTools(server: McpServer) {
     "execute_read_query",
     {
       description:
-        "Execute a read-only SQL query (SELECT, EXPLAIN, DESCRIBE, SHOW). Write operations are blocked. A LIMIT is automatically injected if omitted. Use the 'limit' argument to control row count (default 100, max 1000). Pass 'database_id' from list_databases.",
+        "Execute a read-only SQL query (SELECT, EXPLAIN, DESCRIBE, SHOW). Write operations are blocked. A LIMIT is automatically injected if omitted. Use the 'limit' argument to control row count (default 100, max 1000; the global policy may set a lower ceiling). Pass 'database_id' from list_databases. Results pass through the global privacy policy: sensitive columns come back masked or hashed. Blocked columns can be selected and come back masked, but queries that filter, join, group, sort or compute on them are rejected. The 'privacy' field in the result lists what was protected.",
       inputSchema: {
         database_id: z.string().describe("The database ID returned by list_databases."),
         query: z.string().describe("The SQL query to execute."),
@@ -80,19 +87,34 @@ function registerTools(server: McpServer) {
     },
     async ({ database_id, query, limit }) => {
       try {
-        const text = await executeReadQuery(database_id, query, limit);
-        const isError = text.includes('"error"');
+        const { payload, isError } = await executeReadQuery(database_id, query, limit);
         logToolCall("execute_read_query", isError ? "error" : "success", database_id, {
           database_id,
           query,
           limit,
         });
-        return { content: [{ type: "text", text }] };
+        return {
+          ...(isError ? { isError: true } : {}),
+          content: [{ type: "text", text: JSON.stringify(payload) }],
+        };
       } catch (err) {
         logToolCall("execute_read_query", "error", database_id, { database_id, query, limit });
+        // Never echo a raw driver error: it can contain row values.
+        console.error(
+          "[MCP] execute_read_query failed",
+          err instanceof Error ? err.name : "unknown",
+        );
         return {
           isError: true,
-          content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "The query could not be run.",
+                hint: "Check the database_id with list_databases and try again. If it keeps failing, ask the user to test the connection in DB MCP.",
+              }),
+            },
+          ],
         };
       }
     },
@@ -103,6 +125,15 @@ function registerTools(server: McpServer) {
 // HTTP transport — stateless, one server+transport per request (no session map)
 // ---------------------------------------------------------------------------
 
+async function readJsonBody(req: Request): Promise<unknown> {
+  if (req.method !== "POST") return undefined;
+  try {
+    return (await req.clone().json()) as unknown;
+  } catch {
+    return undefined; // The transport reports the parse error.
+  }
+}
+
 export async function handleMcpRequest(req: Request): Promise<Response> {
   const transport = new WebStandardStreamableHTTPServerTransport({
     enableJsonResponse: true,
@@ -112,5 +143,24 @@ export async function handleMcpRequest(req: Request): Promise<Response> {
   const server = new McpServer({ name: "db-mcp", version: "1.0.0" });
   registerTools(server);
   await server.connect(transport);
-  return transport.handleRequest(req);
+
+  const body = await readJsonBody(req);
+  const initializing = clientFromInitialize(body);
+  const client =
+    initializing ??
+    decodeSessionId(req.headers.get("mcp-session-id")) ??
+    clientFromUserAgent(req.headers.get("user-agent"));
+  const response = await runWithMcpClient(client, () =>
+    transport.handleRequest(req, body === undefined ? undefined : { parsedBody: body }),
+  );
+  if (!initializing || !response.ok) return response;
+
+  // Hand the client a session id that names it, so its later requests can be attributed.
+  const headers = new Headers(response.headers);
+  headers.set("mcp-session-id", encodeSessionId(initializing));
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }

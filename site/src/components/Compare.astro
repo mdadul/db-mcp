@@ -189,8 +189,7 @@ const tag = (k: Kind) => (k === "user" ? "You" : k === "ai" ? "AI" : "");
       <span class="kicker">Before &amp; after</span>
       <h2>
         Stop being your AI’s
-        <br />
-        <span class="grad-text">copy-paste middleware</span>
+        <br /> <span class="grad-text">copy-paste middleware</span>
       </h2>
       <p>
         Without database access, every question turns into a loop between the chat and your DB
@@ -258,19 +257,28 @@ const tag = (k: Kind) => (k === "user" ? "You" : k === "ai" ? "AI" : "");
                           <span class="tdot" />
                           <b>db-mcp</b> · {s.tool}
                           {s.arg && <span class="targ">{s.arg}</span>}
+                          <span class="tstate" aria-hidden="true" />
                         </div>
-                        {s.code && <pre>{s.code}</pre>}
-                        <span class="tres">{s.result}</span>
+                        {s.code && <pre>{s.code}</pre>} <span class="tres">{s.result}</span>
                       </>
                     ) : (
                       <>
-                        <span class="who">
-                          {tag(s.kind)}
-                          {s.paste && <em class="chip paste">pasted</em>}
-                          {s.wrong && <em class="chip bad">wrong column</em>}
-                        </span>
-                        {s.text && <p>{s.text}</p>}
-                        {s.code && <pre>{s.code}</pre>}
+                        {s.kind === "ai" && (
+                          <span class="think" aria-hidden="true">
+                            <i />
+                            <i />
+                            <i />
+                          </span>
+                        )}
+                        <div class="body">
+                          <span class="who">
+                            {tag(s.kind)}
+                            {s.paste && <em class="chip paste">pasted</em>}
+                            {s.wrong && <em class="chip bad">wrong column</em>}
+                          </span>
+                          {s.text && <p>{s.text}</p>}
+                          {s.code && <pre>{s.code}</pre>}
+                        </div>
                       </>
                     )}
                   </div>
@@ -314,6 +322,17 @@ const tag = (k: Kind) => (k === "user" ? "You" : k === "ai" ? "AI" : "");
             </>
           )}
 
+          <div class="overlay" data-overlay>
+            <p class="overlay-text" data-overlay-text>
+              Press play to watch the loop.
+            </p>
+            <button type="button" class="overlay-btn" data-overlay-play>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8 5v14l11-7z" />
+              </svg>
+              <span>Play</span>
+            </button>
+          </div>
           <div class="toast" data-toast aria-hidden="true">
             <Icon name="copy" size={14} /> <span>Copy &amp; paste</span>
           </div>
@@ -321,6 +340,14 @@ const tag = (k: Kind) => (k === "user" ? "You" : k === "ai" ? "AI" : "");
       ))}
 
       <div class="simbar">
+        <button type="button" class="ctl" data-toggle aria-label="Pause the simulation">
+          <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+          <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7 5h4v14H7zM13 5h4v14h-4z" />
+          </svg>
+        </button>
         <div class="caption">
           <span class="stepno mono" data-stepno>
             01
@@ -362,41 +389,85 @@ const tag = (k: Kind) => (k === "user" ? "You" : k === "ai" ? "AI" : "");
 </section>
 
 <script>
+  type Mode = "before" | "after";
+  type State = "idle" | "playing" | "paused" | "done";
   type Step = {
     win: "chat" | "db";
+    kind: string;
     clock: string;
     caption: string;
     paste?: boolean;
     wrong?: boolean;
   };
-  type Data = Record<"before" | "after", Step[]>;
+  type Data = Record<Mode, Step[]>;
 
   const root = document.querySelector<HTMLElement>("[data-sim]");
   if (root) init(root);
 
   function init(root: HTMLElement) {
-    const data: Data = JSON.parse(root.querySelector("[data-steps]")!.textContent ?? "{}");
+    const data = JSON.parse(root.querySelector("[data-steps]")?.textContent ?? "{}") as Data;
+    const caption = root.querySelector<HTMLElement>("[data-caption]");
+    const stepno = root.querySelector<HTMLElement>("[data-stepno]");
+    const progress = root.querySelector<HTMLElement>("[data-progress]");
+    const toggle = root.querySelector<HTMLButtonElement>("[data-toggle]");
+    const replay = root.querySelector<HTMLButtonElement>("[data-replay]");
+    if (!caption || !stepno || !progress || !toggle || !replay) return;
+
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const $ = <T extends HTMLElement>(sel: string, el: ParentNode = root) =>
-      el.querySelector<T>(sel)!;
-    const stat = (k: string) => $(`[data-stat="${k}"]`);
-    const caption = $("[data-caption]");
-    const stepno = $("[data-stepno]");
-    const progress = $("[data-progress]");
-    const replay = $<HTMLButtonElement>("[data-replay]");
+    // Time to read one step, by workflow. Paste steps and tool calls get extra time.
+    const READ_MS: Record<Mode, number> = { before: 1700, after: 1150 };
+    const LOOP_PAUSE_MS = 2400;
 
-    let mode: keyof Data = "before";
-    let timer: number | undefined;
+    let mode: Mode = "before";
+    let index = -1;
+    let state: State = "idle";
     let started = false;
+    let chain = false; // play the "after" workflow once the "before" loop finishes
+    let autoPaused = false; // paused only because the simulation left the screen
+    let timer: number | undefined;
 
-    const DELAY = { before: 1900, after: 1300 };
+    const steps = () => data[mode];
+    const stepDelay = (step: Step) =>
+      READ_MS[mode] + (step.paste ? 700 : 0) + (step.kind === "tool" ? 250 : 0);
+    const stat = (key: string) => root.querySelector<HTMLElement>(`[data-stat="${key}"]`);
 
-    function stop() {
-      if (timer) window.clearTimeout(timer);
+    function clear() {
+      if (timer !== undefined) window.clearTimeout(timer);
       timer = undefined;
     }
 
-    function setMode(next: keyof Data) {
+    function setStat(key: string, value: string) {
+      const el = stat(key);
+      if (!el || el.textContent === value) return;
+      el.textContent = value;
+      el.classList.remove("bump");
+      void el.offsetWidth;
+      el.classList.add("bump");
+    }
+
+    function setState(next: State) {
+      state = next;
+      root.dataset.state = next;
+      root.classList.toggle("done", next === "done");
+      const playing = next === "playing";
+      toggle.setAttribute("aria-label", playing ? "Pause the simulation" : "Play the simulation");
+      const overlayText =
+        next === "done"
+          ? "That is the whole loop. Replay it, or switch to the other workflow."
+          : next === "paused"
+            ? "Paused. Press play to continue."
+            : mode === "before"
+              ? "Press play to watch the loop."
+              : "Press play to watch the agent.";
+      root.querySelectorAll<HTMLElement>("[data-overlay-text]").forEach((el) => {
+        el.textContent = overlayText;
+      });
+      root.querySelectorAll<HTMLElement>("[data-overlay-play] span").forEach((el) => {
+        el.textContent = next === "done" ? "Replay" : "Play";
+      });
+    }
+
+    function setMode(next: Mode) {
       mode = next;
       root.dataset.mode = next;
       root
@@ -408,95 +479,159 @@ const tag = (k: Kind) => (k === "user" ? "You" : k === "ai" ? "AI" : "");
     }
 
     function render(i: number) {
-      const steps = data[mode];
-      const stage = $(`[data-stage="${mode}"]`);
+      index = i;
+      const list = steps();
+      const stage = root.querySelector<HTMLElement>(`[data-stage="${mode}"]`);
+      if (!stage) return;
+      const current = i >= 0 ? list[i] : null;
+
       let switches = 0;
       let pastes = 0;
       let wrong = 0;
       for (let k = 0; k <= i; k++) {
-        if (k > 0 && steps[k].win !== steps[k - 1].win) switches++;
-        if (steps[k].paste) pastes++;
-        if (steps[k].wrong) wrong++;
+        if (k > 0 && list[k].win !== list[k - 1].win) switches++;
+        if (list[k].paste) pastes++;
+        if (list[k].wrong) wrong++;
       }
+
       stage.querySelectorAll<HTMLElement>("[data-step]").forEach((el) => {
-        const on = Number(el.dataset.step) <= i;
-        el.classList.toggle("shown", on);
-        el.classList.toggle("latest", Number(el.dataset.step) === i);
+        const n = Number(el.dataset.step);
+        el.classList.toggle("shown", n <= i);
+        el.classList.toggle("latest", n === i);
       });
       stage.querySelectorAll<HTMLElement>("[data-win]").forEach((w) => {
-        w.classList.toggle("active", i >= 0 && steps[i].win === w.dataset.win);
+        w.classList.toggle("active", current !== null && current.win === w.dataset.win);
       });
-      stage.querySelectorAll<HTMLElement>("[data-feed]").forEach((f) => {
-        f.scrollTo({ top: f.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+      stage.querySelectorAll<HTMLElement>("[data-feed]").forEach((feed) => {
+        feed.scrollTo({ top: feed.scrollHeight, behavior: reduce ? "auto" : "smooth" });
       });
 
-      const toast = $("[data-toast]", stage);
-      toast.classList.remove("pop");
-      if (i >= 0 && steps[i].paste && !reduce) {
-        toast.dataset.side = steps[i].win;
-        void toast.offsetWidth;
-        toast.classList.add("pop");
+      const toast = stage.querySelector<HTMLElement>("[data-toast]");
+      if (toast) {
+        toast.classList.remove("pop");
+        if (current?.paste && !reduce) {
+          toast.dataset.side = current.win;
+          void toast.offsetWidth;
+          toast.classList.add("pop");
+        }
       }
 
-      const s = i >= 0 ? steps[i] : null;
-      stat("clock").textContent = s ? s.clock : "0:00";
-      stat("switches").textContent = String(switches);
-      stat("pastes").textContent = String(pastes);
-      stat("wrong").textContent = String(wrong);
-      caption.textContent = s ? s.caption : "";
+      setStat("clock", current ? current.clock : "0:00");
+      setStat("switches", String(switches));
+      setStat("pastes", String(pastes));
+      setStat("wrong", String(wrong));
+      caption.textContent = current ? current.caption : "Press play to see the loop.";
       stepno.textContent = String(Math.max(i + 1, 1)).padStart(2, "0");
-      progress.style.width = `${((i + 1) / steps.length) * 100}%`;
-      root.classList.toggle("done", i === steps.length - 1);
+      progress.style.width = `${((i + 1) / list.length) * 100}%`;
     }
 
-    function play(from = 0, chain = false) {
-      stop();
-      const steps = data[mode];
-      if (reduce) {
-        render(steps.length - 1);
+    // Shows the next step, then waits for it to be read before moving on.
+    function advance() {
+      timer = undefined;
+      const list = steps();
+      if (index >= list.length - 1) {
+        finish();
         return;
       }
-      let i = from;
-      const tick = () => {
-        render(i);
-        if (i < steps.length - 1) {
-          i++;
-          timer = window.setTimeout(tick, DELAY[mode]);
-        } else if (chain && mode === "before") {
-          // Tell the whole story: after the loop finishes, show the fix.
-          timer = window.setTimeout(() => {
-            setMode("after");
-            play(0);
-          }, 2600);
-        }
-      };
-      tick();
+      render(index + 1);
+      timer = window.setTimeout(advance, reduce ? 0 : stepDelay(list[index]));
     }
 
-    root.querySelectorAll<HTMLButtonElement>("[data-mode-btn]").forEach((b) =>
-      b.addEventListener("click", () => {
-        started = true;
-        setMode(b.dataset.modeBtn as keyof Data);
-        play(0);
-      }),
-    );
-    replay.addEventListener("click", () => {
+    function finish() {
+      if (mode === "before" && chain) {
+        timer = window.setTimeout(() => {
+          timer = undefined;
+          chain = false;
+          // Show the fix once the problem has been told in full.
+          setMode("after");
+          render(-1);
+          timer = window.setTimeout(advance, 400);
+        }, LOOP_PAUSE_MS);
+        return;
+      }
+      chain = false;
+      setState("done");
+    }
+
+    function play() {
+      if (state === "playing") return;
       started = true;
-      play(0, mode === "before");
+      clear();
+      autoPaused = false;
+      if (reduce) {
+        render(steps().length - 1);
+        setState("done");
+        return;
+      }
+      if (state === "done" || index >= steps().length - 1) render(-1);
+      setState("playing");
+      advance();
+    }
+
+    function pause(auto: boolean) {
+      if (state !== "playing") return;
+      clear();
+      autoPaused = auto;
+      setState("paused");
+    }
+
+    function resume() {
+      if (state !== "paused") return;
+      autoPaused = false;
+      setState("playing");
+      timer = window.setTimeout(advance, 350);
+    }
+
+    function restart() {
+      clear();
+      chain = mode === "before";
+      render(-1);
+      setState("idle");
+      play();
+    }
+
+    function selectMode(next: Mode) {
+      clear();
+      chain = false;
+      setMode(next);
+      render(-1);
+      setState("idle");
+      play();
+    }
+
+    root
+      .querySelectorAll<HTMLButtonElement>("[data-mode-btn]")
+      .forEach((b) => b.addEventListener("click", () => selectMode(b.dataset.modeBtn as Mode)));
+    toggle.addEventListener("click", () => {
+      if (state === "playing") pause(false);
+      else if (state === "paused") resume();
+      else play();
     });
+    root
+      .querySelectorAll<HTMLButtonElement>("[data-overlay-play]")
+      .forEach((b) => b.addEventListener("click", () => play()));
+    replay.addEventListener("click", () => restart());
 
     setMode("before");
     render(-1);
+    setState("idle");
 
-    // Start once, the first time the simulation scrolls into view.
+    // Play the first time the simulation is on screen. Pause when it scrolls away, and resume
+    // only if the pause was ours, so a paused simulation stays paused.
     new IntersectionObserver(
-      ([e]) => {
-        if (e.isIntersecting && !started) {
-          started = true;
-          play(0, true);
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          if (!started) {
+            chain = true;
+            play();
+          } else if (state === "paused" && autoPaused) {
+            resume();
+          }
+        } else {
+          pause(true);
         }
       },
-      { threshold: 0.35 },
+      { threshold: 0.3 },
     ).observe(root);
   }
 </script>
@@ -550,7 +685,7 @@ const tag = (k: Kind) => (k === "user" ? "You" : k === "ai" ? "AI" : "");
     color: #fca5a5;
   }
   .seg button.after[aria-selected="true"] {
-    background: rgba(34, 211, 238, 0.14);
+    background: rgba(246, 184, 154, 0.14);
     color: var(--cyan);
   }
   .stats {
@@ -620,10 +755,10 @@ const tag = (k: Kind) => (k === "user" ? "You" : k === "ai" ? "AI" : "");
     opacity: 0.55;
   }
   .win.active {
-    border-color: rgba(34, 211, 238, 0.55);
+    border-color: rgba(246, 184, 154, 0.55);
     box-shadow:
-      0 0 0 3px rgba(34, 211, 238, 0.08),
-      0 0 50px -12px rgba(34, 211, 238, 0.45);
+      0 0 0 3px rgba(246, 184, 154, 0.08),
+      0 0 50px -12px rgba(246, 184, 154, 0.45);
     opacity: 1;
   }
   .stage-before .win.db.active {
@@ -693,8 +828,8 @@ const tag = (k: Kind) => (k === "user" ? "You" : k === "ai" ? "AI" : "");
   }
   .msg.user {
     align-self: flex-end;
-    background: rgba(59, 130, 246, 0.16);
-    border: 1px solid rgba(59, 130, 246, 0.25);
+    background: rgba(246, 184, 154, 0.12);
+    border: 1px solid rgba(246, 184, 154, 0.28);
   }
   .msg.ai {
     align-self: flex-start;
@@ -964,8 +1099,8 @@ const tag = (k: Kind) => (k === "user" ? "You" : k === "ai" ? "AI" : "");
   .replay:hover,
   .done .replay {
     color: var(--fg);
-    border-color: rgba(34, 211, 238, 0.5);
-    background: rgba(34, 211, 238, 0.08);
+    border-color: rgba(246, 184, 154, 0.5);
+    background: rgba(246, 184, 154, 0.08);
   }
 
   /* verdict */
@@ -1004,8 +1139,8 @@ const tag = (k: Kind) => (k === "user" ? "You" : k === "ai" ? "AI" : "");
     color: #fca5a5;
   }
   .v.after {
-    border-color: rgba(34, 211, 238, 0.35);
-    background: rgba(34, 211, 238, 0.05);
+    border-color: rgba(246, 184, 154, 0.35);
+    background: rgba(246, 184, 154, 0.05);
   }
   .v.after .vlabel {
     color: var(--cyan);
@@ -1059,7 +1194,7 @@ const tag = (k: Kind) => (k === "user" ? "You" : k === "ai" ? "AI" : "");
       bottom: 210px;
     }
     .verdict {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .vs {
       transform: rotate(90deg);
@@ -1113,6 +1248,222 @@ const tag = (k: Kind) => (k === "user" ? "You" : k === "ai" ? "AI" : "");
     }
     .verdict .v {
       padding: 18px;
+    }
+  }
+
+  /* ---- motion cues: show what is happening, not only what was said ---- */
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes wipe {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+  @keyframes blink {
+    0%,
+    100% {
+      opacity: 0.25;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes bump {
+    from {
+      transform: translateY(-3px);
+      color: var(--accent);
+    }
+  }
+
+  .stage {
+    position: relative;
+  }
+  .msg {
+    position: relative;
+  }
+
+  /* Agent is "thinking" before its reply appears. */
+  .think {
+    display: none;
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    gap: 4px;
+    transform: translateY(-50%);
+  }
+  .think i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--mut);
+    animation: blink 0.9s ease-in-out infinite;
+  }
+  .think i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .think i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+  .msg.ai.latest .think {
+    display: inline-flex;
+    animation: fade-out 0.2s 0.6s forwards;
+  }
+  .msg.ai.latest .body {
+    animation: fade-in 0.35s 0.6s both;
+  }
+  /* Pasted text wipes in, as if it were typed or dropped in. */
+  .msg.user.latest .body > p,
+  .msg.user.latest .body > pre {
+    animation: wipe 0.7s linear both;
+  }
+
+  /* Tool calls spin while they run, then show the result. */
+  .tstate {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-left: 8px;
+    border: 1.5px solid var(--line-strong);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    vertical-align: middle;
+    animation: spin 0.8s linear infinite;
+  }
+  .msg.tool:not(.latest) .tstate {
+    display: none;
+  }
+  .msg.tool.latest .tres {
+    animation: fade-in 0.3s 0.7s both;
+  }
+
+  /* Database client: the query types in, then the result lands. */
+  .row.latest .sqlin {
+    animation: wipe 0.6s linear both;
+  }
+  .row.latest .out {
+    animation: fade-in 0.3s 0.6s both;
+  }
+
+  .stats dd.bump {
+    animation: bump 0.35s ease;
+  }
+
+  /* Paused, not started, or finished: a clear prompt over the stage. */
+  .overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 14px;
+    padding: 24px;
+    text-align: center;
+    background: rgba(9, 12, 22, 0.62);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  .sim[data-state="playing"] .overlay {
+    display: none;
+  }
+  .overlay-text {
+    max-width: 340px;
+    margin: 0;
+    font-size: 14px;
+    color: var(--fg-2);
+  }
+  .overlay-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 42px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--fg);
+    color: #14130f;
+    font: 600 14px var(--sans);
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+  }
+  .overlay-btn:hover {
+    opacity: 0.88;
+  }
+  .overlay-btn svg {
+    width: 14px;
+    height: 14px;
+    fill: currentColor;
+  }
+
+  /* Play / pause control in the transport bar. */
+  .ctl {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+    background: transparent;
+    color: var(--fg);
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  .ctl:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .ctl svg {
+    width: 14px;
+    height: 14px;
+    fill: currentColor;
+  }
+  .ctl .ico-pause {
+    display: none;
+  }
+  .sim[data-state="playing"] .ctl .ico-play {
+    display: none;
+  }
+  .sim[data-state="playing"] .ctl .ico-pause {
+    display: block;
+  }
+
+  /* Palette: vermilion accent instead of the old cyan/blue. */
+  .msg.user {
+    background: rgba(246, 184, 154, 0.12);
+    border-color: rgba(246, 184, 154, 0.28);
+  }
+  .seg button.after[aria-selected="true"] {
+    background: rgba(246, 184, 154, 0.14);
+    color: var(--accent);
+  }
+  .verdict .v b {
+    font-family: var(--serif);
+    font-size: 52px;
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
+  @media (max-width: 480px) {
+    .seg button {
+      padding: 7px 10px;
+      font-size: 13px;
+      white-space: nowrap;
     }
   }
 </style>

@@ -202,7 +202,7 @@ Decisions (revised 2026-11-21 after product-owner review):
    keys in the OS keychain, chat UI with streaming, tool steps, threads persisted.
 2. Analyst tools (`run_query` with result store, profiling, charts) and artifacts.
 3. Claude Agent SDK and OpenCode adapters; Codex after the spike; workbench side panel; `@` mentions; playbooks.
-4. Reports board, exports, PII masking, per-connection AI policy and approvals.
+4. Reports board, exports, PII masking, global AI policy and approvals.
 
 ### Analyst event and artifact contract
 

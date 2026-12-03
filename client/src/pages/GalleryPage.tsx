@@ -1,5 +1,5 @@
 import { Bot, Database, Folder, ShieldCheck, Table2, Trash2 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
@@ -78,6 +78,26 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
       </h3>
       <div className="flex flex-wrap items-start gap-3">{children}</div>
     </div>
+  );
+}
+
+function LabeledCheckbox({ label, ...props }: { label: string } & ComponentProps<typeof Checkbox>) {
+  const id = useId();
+  return (
+    <label htmlFor={id} className="flex items-center gap-2 text-ui">
+      <Checkbox id={id} {...props} />
+      {label}
+    </label>
+  );
+}
+
+function LabeledSwitch({ label, ...props }: { label: string } & ComponentProps<typeof Switch>) {
+  const id = useId();
+  return (
+    <label htmlFor={id} className="flex items-center gap-2">
+      <Switch id={id} {...props} />
+      {label}
+    </label>
   );
 }
 
@@ -280,35 +300,14 @@ export function GalleryPage() {
                 </SelectContent>
               </Select>
             </Field>
-            <label className="flex items-center gap-2 text-ui">
-              <Checkbox checked={checked} onCheckedChange={setChecked} />
-              Checked
-            </label>
-            <label className="flex items-center gap-2 text-ui">
-              <Checkbox />
-              Unchecked
-            </label>
-            <label className="flex items-center gap-2 text-ui">
-              <Checkbox disabled />
-              Disabled
-            </label>
+            <LabeledCheckbox label="Checked" checked={checked} onCheckedChange={setChecked} />
+            <LabeledCheckbox label="Unchecked" />
+            <LabeledCheckbox label="Disabled" disabled />
             <div className="flex items-center gap-4 text-ui">
-              <label className="flex items-center gap-2">
-                <Switch defaultChecked />
-                On
-              </label>
-              <label className="flex items-center gap-2">
-                <Switch />
-                Off
-              </label>
-              <label className="flex items-center gap-2">
-                <Switch disabled defaultChecked />
-                Disabled on
-              </label>
-              <label className="flex items-center gap-2">
-                <Switch disabled />
-                Disabled off
-              </label>
+              <LabeledSwitch label="On" defaultChecked />
+              <LabeledSwitch label="Off" />
+              <LabeledSwitch label="Disabled on" disabled defaultChecked />
+              <LabeledSwitch label="Disabled off" disabled />
             </div>
           </FieldGroup>
         </div>

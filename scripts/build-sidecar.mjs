@@ -83,7 +83,9 @@ await build({
   sourcemap: false,
   external: optionalExternal,
   banner: {
-    js: 'import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);',
+    // Aliased so it cannot collide with a bundled module that imports createRequire itself
+    // (esbuild keeps node: imports as top-level import statements next to this banner).
+    js: 'import { createRequire as __dbMcpCreateRequire } from "node:module";\nconst require = __dbMcpCreateRequire(import.meta.url);',
   },
 });
 
@@ -180,16 +182,16 @@ async function latestNodeRelease() {
   return latest.version;
 }
 
-async function fetchNodeBinary(triple, release) {
-  const targetInfo = targets[triple];
-  const archiveName = `node-${release}-${targetInfo.distName}.${targetInfo.archiveExt}`;
-  const archiveRoot = `node-${release}-${targetInfo.distName}`;
-  const releaseDir = join(cacheDir, release);
+async function fetchNodeBinary(triple, nodeRelease) {
+  const info = targets[triple];
+  const archiveName = `node-${nodeRelease}-${info.distName}.${info.archiveExt}`;
+  const archiveRoot = `node-${nodeRelease}-${info.distName}`;
+  const releaseDir = join(cacheDir, nodeRelease);
   const archivePath = join(releaseDir, archiveName);
   const sumsPath = join(releaseDir, "SHASUMS256.txt");
   await mkdir(releaseDir, { recursive: true });
-  await download(`https://nodejs.org/dist/${release}/${archiveName}`, archivePath);
-  await download(`https://nodejs.org/dist/${release}/SHASUMS256.txt`, sumsPath);
+  await download(`https://nodejs.org/dist/${nodeRelease}/${archiveName}`, archivePath);
+  await download(`https://nodejs.org/dist/${nodeRelease}/SHASUMS256.txt`, sumsPath);
 
   const sums = await readFile(sumsPath, "utf8");
   const expected = sums
@@ -202,13 +204,13 @@ async function fetchNodeBinary(triple, release) {
     .digest("hex");
   if (actual !== expected) throw new Error(`SHA256 verification failed for ${archiveName}`);
 
-  const outputName = `node-${triple}${targetInfo.executableExt}`;
+  const outputName = `node-${triple}${info.executableExt}`;
   const outputPath = join(binaryDir, outputName);
-  const extractedPath = join(cacheDir, `${release}-${triple}-extracted`);
+  const extractedPath = join(cacheDir, `${nodeRelease}-${triple}-extracted`);
   await rm(extractedPath, { recursive: true, force: true });
   await mkdir(extractedPath, { recursive: true });
 
-  if (targetInfo.archiveExt === "zip") {
+  if (info.archiveExt === "zip") {
     const archiveMember = join(archiveRoot, "node.exe").replaceAll("\\", "/");
     run("tar", ["-xf", archivePath, "-C", extractedPath, archiveMember]);
     await copyFile(join(extractedPath, archiveRoot, "node.exe"), outputPath);
@@ -217,16 +219,16 @@ async function fetchNodeBinary(triple, release) {
     await copyFile(join(extractedPath, archiveRoot, "bin", "node"), outputPath);
   }
 
-  if (targetInfo.executableExt !== ".exe") await chmod(outputPath, 0o755);
-  await maybeStripNodeBinary(outputPath, targetInfo, extractedPath);
+  if (info.executableExt !== ".exe") await chmod(outputPath, 0o755);
+  await maybeStripNodeBinary(outputPath, info, extractedPath);
   return outputPath;
 }
 
-async function maybeStripNodeBinary(binaryPath, targetInfo, scratchDir) {
+async function maybeStripNodeBinary(binaryPath, info, scratchDir) {
   if (
     process.platform !== "darwin" ||
-    targetInfo.npmPlatform !== "darwin" ||
-    targetInfo.npmArch !== process.arch
+    info.npmPlatform !== "darwin" ||
+    info.npmArch !== process.arch
   ) {
     return;
   }
@@ -267,7 +269,7 @@ async function maybeStripNodeBinary(binaryPath, targetInfo, scratchDir) {
   }
 }
 
-async function verifyNativeAddonArchitecture(addonPath, targetInfo) {
+async function verifyNativeAddonArchitecture(addonPath, info) {
   if (process.platform === "win32") return;
   const result = spawnSync("file", ["-b", addonPath], { encoding: "utf8" });
   if (result.error)
@@ -277,12 +279,12 @@ async function verifyNativeAddonArchitecture(addonPath, targetInfo) {
 
   const architecture = result.stdout.trim();
   const isExpected =
-    targetInfo.npmArch === "x64"
+    info.npmArch === "x64"
       ? /\b(x86_64|x86-64|x64)\b/i.test(architecture)
       : /\b(arm64|aarch64)\b/i.test(architecture);
   if (!isExpected) {
     throw new Error(
-      `better-sqlite3 architecture mismatch for ${targetInfo.npmPlatform}-${targetInfo.npmArch}: ${architecture}`,
+      `better-sqlite3 architecture mismatch for ${info.npmPlatform}-${info.npmArch}: ${architecture}`,
     );
   }
   console.log(`  SQLite arch:     ${architecture}`);

@@ -26,12 +26,11 @@ test("daily stats combine query and tool totals, zero-fill UTC days and filter b
   const { app } = await import("../../../app.ts");
   const { closeDb, db } = await import("../../../db/client.ts");
   const { databaseConnections, queryLogs, toolCalls } = await import("../../../db/schema.ts");
-  t.after(() => {
+  t.after(async () => {
     closeDb();
-    return rm(directory, { recursive: true, force: true }).then(() => {
-      delete process.env.DATABASE_PATH;
-      delete process.env.ENCRYPTION_KEY;
-    });
+    await rm(directory, { recursive: true, force: true });
+    delete process.env.DATABASE_PATH;
+    delete process.env.ENCRYPTION_KEY;
   });
 
   const now = new Date();

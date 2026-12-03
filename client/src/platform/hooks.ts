@@ -14,12 +14,14 @@ export function useServerInfo() {
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
     let active = true;
-    void platform
-      .onServerState((info) => queryClient.setQueryData(serverInfoQueryKey, info))
-      .then((cleanup) => {
-        if (active) unsubscribe = cleanup;
-        else cleanup();
-      });
+    const subscribe = async () => {
+      const cleanup = await platform.onServerState((info) =>
+        queryClient.setQueryData(serverInfoQueryKey, info),
+      );
+      if (active) unsubscribe = cleanup;
+      else cleanup();
+    };
+    void subscribe();
     return () => {
       active = false;
       unsubscribe?.();
@@ -31,13 +33,15 @@ export function useServerInfo() {
 
 export function useSettings() {
   const query = useQuery({ queryKey: settingsQueryKey, queryFn: platform.getSettings });
+  // `refetch` is a stable reference, so this subscribes once per mounted hook.
+  const { refetch } = query;
   useEffect(() => {
     const listener = () => {
-      void query.refetch();
+      void refetch();
     };
     window.addEventListener("dbmcp:settings-updated", listener);
     return () => window.removeEventListener("dbmcp:settings-updated", listener);
-  }, [query.refetch]);
+  }, [refetch]);
   return query;
 }
 

@@ -17,7 +17,7 @@ export function splitStatements(sql: string): SqlStatement[] {
   let quote: string | null = null;
   let index = 0;
   while (index < sql.length) {
-    const char = sql[index]!;
+    const char = sql.charAt(index);
     const next = sql[index + 1];
     if (quote) {
       if (char === quote) {
@@ -71,7 +71,7 @@ const WRITE_KEYWORDS =
 /** Returns the first data-changing keyword in a statement, if any. */
 export function writeKeywordIn(sql: string): string | null {
   const match = WRITE_KEYWORDS.exec(sql);
-  return match ? match[1]!.toUpperCase() : null;
+  return match?.[1]?.toUpperCase() ?? null;
 }
 
 const SQL_TOKEN =
@@ -141,7 +141,7 @@ export function formatSql(sql: string): string {
   tokens.forEach((token, index) => {
     const isWord = /^[A-Za-z_]/.test(token);
     const upper = token.toUpperCase();
-    const previous = index > 0 ? tokens[index - 1]! : "";
+    const previous = tokens[index - 1] ?? "";
     const previousUpper = previous.toUpperCase();
     const nextUpper = tokens[index + 1]?.toUpperCase() ?? "";
 

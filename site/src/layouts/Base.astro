@@ -1,4 +1,7 @@
 ---
+import "@fontsource/instrument-serif/400.css";
+import "@fontsource/instrument-serif/400-italic.css";
+import "@fontsource-variable/inter";
 import "../styles/global.css";
 
 interface Props {
@@ -6,8 +9,11 @@ interface Props {
   description: string;
 }
 const { title, description } = Astro.props;
-const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
-const socialImageUrl = new URL("/apple-touch-icon.png", Astro.site);
+const canonicalUrl = new URL(Astro.url.pathname.replace(/\/?$/, "/"), Astro.site);
+// Rendered from og/og-image.html with `bun run og`.
+const socialImageUrl = new URL("/og-image.png", Astro.site);
+const socialImageAlt =
+  "DB MCP logo next to the headline: give your AI agent read-only access to your databases. Reads are allowed and writes are blocked.";
 ---
 
 <!doctype html>
@@ -17,19 +23,41 @@ const socialImageUrl = new URL("/apple-touch-icon.png", Astro.site);
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href={canonicalUrl} />
-    <meta name="theme-color" content="#07090f" />
+    <meta id="theme-color" name="theme-color" content="#f3efe6" />
+    <script is:inline>
+      (function () {
+        let theme = "light";
+        try {
+          const stored = localStorage.getItem("db-mcp-theme");
+          if (stored === "dark" || stored === "light") theme = stored;
+          else if (window.matchMedia("(prefers-color-scheme: dark)").matches) theme = "dark";
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        const meta = document.getElementById("theme-color");
+        if (meta) meta.setAttribute("content", theme === "dark" ? "#0f0e0c" : "#f3efe6");
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:site_name" content="DB MCP" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonicalUrl} />
     <meta property="og:image" content={socialImageUrl} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={socialImageAlt} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={socialImageUrl} />
+    <meta name="twitter:image:alt" content={socialImageAlt} />
+    <slot name="head" />
   </head>
   <body>
     <slot />
@@ -37,6 +65,10 @@ const socialImageUrl = new URL("/apple-touch-icon.png", Astro.site);
 </html>
 
 <script>
+  import { initDownloads } from "../scripts/downloads";
+
+  void initDownloads();
+
   const revealItems = document.querySelectorAll<HTMLElement>(".reveal");
 
   if ("IntersectionObserver" in window) {

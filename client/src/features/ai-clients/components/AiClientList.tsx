@@ -458,6 +458,11 @@ function AiClientRow({
   );
 }
 
+/** Splits text into lines tagged with their 1-based line number, which identifies each line. */
+function numberedLines(value: string): { number: number; text: string }[] {
+  return value.split("\n").map((text, index) => ({ number: index + 1, text }));
+}
+
 function ConfigPreview({
   title,
   value,
@@ -467,7 +472,7 @@ function ConfigPreview({
   value: string;
   tone: "added" | "removed";
 }) {
-  const lines = value.split("\n");
+  const lines = numberedLines(value);
   return (
     <div className="min-w-0 overflow-hidden rounded-md border border-border">
       <div className="flex items-center gap-2 border-b border-border bg-muted/50 px-3 py-2 text-ui-xs font-medium">
@@ -475,13 +480,13 @@ function ConfigPreview({
         {title}
       </div>
       <pre className="max-h-72 min-h-40 overflow-auto bg-background p-2 font-mono text-ui-xs leading-5">
-        {lines.map((line, index) => (
+        {lines.map(({ number, text }) => (
           <span
-            key={`${index}-${line}`}
+            key={number}
             className={`block whitespace-pre-wrap break-all px-1 ${tone === "added" ? "bg-success-subtle text-success" : "bg-danger-subtle text-destructive"}`}
           >
             <span className="mr-2 select-none opacity-70">{tone === "added" ? "+" : "−"}</span>
-            {line || " "}
+            {text || " "}
           </span>
         ))}
       </pre>
@@ -498,23 +503,29 @@ function UnifiedConfigPreview({ before, after }: { before: string; after: string
       </div>
       <pre className="max-h-64 overflow-auto bg-background p-2 font-mono text-ui-xs leading-5">
         {(before
-          ? before
-              .split("\n")
-              .map((line) => ({ line, sign: "−", style: "bg-danger-subtle text-destructive" }))
+          ? numberedLines(before).map(({ number, text }) => ({
+              number,
+              text,
+              sign: "−",
+              style: "bg-danger-subtle text-destructive",
+            }))
           : []
         )
           .concat(
-            after
-              .split("\n")
-              .map((line) => ({ line, sign: "+", style: "bg-success-subtle text-success" })),
+            numberedLines(after).map(({ number, text }) => ({
+              number,
+              text,
+              sign: "+",
+              style: "bg-success-subtle text-success",
+            })),
           )
-          .map((entry, index) => (
+          .map((entry) => (
             <span
-              key={`${index}-${entry.sign}-${entry.line}`}
+              key={`${entry.sign}${entry.number}`}
               className={`block whitespace-pre-wrap break-all px-1 ${entry.style}`}
             >
               <span className="mr-2 select-none opacity-70">{entry.sign}</span>
-              {entry.line || " "}
+              {entry.text || " "}
             </span>
           ))}
       </pre>

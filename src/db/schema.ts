@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { check, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 const nowMs = sql`(unixepoch() * 1000)`;
 
@@ -32,6 +32,19 @@ export const databaseConnections = sqliteTable("database_connections", {
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(nowMs),
 });
 
+/** One policy shared by all database connections. The only valid id is 1. */
+export const privacyPolicy = sqliteTable(
+  "privacy_policy",
+  {
+    id: integer("id").primaryKey().default(1),
+    mode: text("mode").notNull().default("strict"),
+    /** JSON PrivacySettings; null means mode defaults. */
+    settings: text("settings"),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(nowMs),
+  },
+  (table) => [check("privacy_policy_single_row", sql`${table.id} = 1`)],
+);
+
 export const toolCalls = sqliteTable("tool_calls", {
   id: text("id")
     .primaryKey()
@@ -40,6 +53,9 @@ export const toolCalls = sqliteTable("tool_calls", {
   args: text("args"), // JSON-serialised, credential-redacted tool arguments
   databaseConnectionId: text("database_connection_id"),
   status: text("status").notNull().default("success"), // 'success' | 'error'
+  /** AI client name from the MCP initialize request (clientInfo.name). Self-reported. */
+  clientName: text("client_name"),
+  clientVersion: text("client_version"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(nowMs),
 });
 
@@ -58,5 +74,12 @@ export const queryLogs = sqliteTable("query_logs", {
   status: text("status").notNull(), // 'success' | 'error' | 'timeout' | 'blocked'
   error: text("error"),
   source: text("source").notNull().default("mcp"), // 'mcp' | 'app' | 'agent'
+  /** Privacy mode applied to an MCP query; null for app queries, which are not filtered. */
+  privacyMode: text("privacy_mode"),
+  /** JSON PrivacyAuditSummary: column names, actions and counts. Never contains row values. */
+  privacySummary: text("privacy_summary"),
+  /** AI client name from the MCP initialize request; null for app queries. Self-reported. */
+  clientName: text("client_name"),
+  clientVersion: text("client_version"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(nowMs),
 });

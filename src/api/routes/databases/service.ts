@@ -106,6 +106,17 @@ async function findOrThrow(id: string): Promise<Row> {
   return row;
 }
 
+/**
+ * The row an INSERT or UPDATE ... RETURNING wrote. An update returns no row when the connection
+ * was deleted after it was read, which surfaces as a 404 like any other missing connection.
+ */
+function writtenRow(rows: Row[], id?: string): Row {
+  const [row] = rows;
+  if (row) return row;
+  if (id) throw new NotFoundError("Database", id);
+  throw new Error("The database connection was not saved");
+}
+
 // ---------------------------------------------------------------------------
 // Service functions
 // ---------------------------------------------------------------------------
@@ -152,7 +163,7 @@ export async function getDatabase(id: string): Promise<DatabaseConnection> {
 export async function createDatabase(input: CreateDatabaseInput): Promise<DatabaseConnection> {
   const encryptedCredentials = JSON.stringify(await encrypt(input.password));
 
-  const [row] = await db
+  const rows = await db
     .insert(databaseConnections)
     .values({
       name: input.name,
@@ -170,7 +181,7 @@ export async function createDatabase(input: CreateDatabaseInput): Promise<Databa
     })
     .returning();
 
-  return sanitize(row!);
+  return sanitize(writtenRow(rows));
 }
 
 export async function updateDatabase(
@@ -210,13 +221,13 @@ export async function updateDatabase(
 
   updates.updatedAt = new Date();
 
-  const [row] = await db
+  const rows = await db
     .update(databaseConnections)
     .set(updates)
     .where(eq(databaseConnections.id, id))
     .returning();
 
-  return sanitize(row!);
+  return sanitize(writtenRow(rows, id));
 }
 
 export async function deleteDatabase(id: string): Promise<void> {
@@ -395,16 +406,15 @@ export async function duplicateDatabase(
   const copyStem = input.name?.trim() || original.name;
   let name = baseName;
   let suffix = 2;
-  while (
-    await db
-      .select({ id: databaseConnections.id })
-      .from(databaseConnections)
-      .where(eq(databaseConnections.name, name))
-      .then((matches) => matches.length > 0)
-  ) {
+  const taken = new Set(
+    (await db.select({ name: databaseConnections.name }).from(databaseConnections)).map(
+      (connection) => connection.name,
+    ),
+  );
+  while (taken.has(name)) {
     name = `${copyStem} (copy ${suffix++})`;
   }
-  const [created] = await db
+  const rows = await db
     .insert(databaseConnections)
     .values({
       name,
@@ -420,7 +430,7 @@ export async function duplicateDatabase(
       status: original.status,
     })
     .returning();
-  return sanitize(created!);
+  return sanitize(writtenRow(rows));
 }
 
 export async function getConnectionString(id: string): Promise<{ url: string }> {
@@ -462,13 +472,13 @@ export async function setStatus(
 ): Promise<DatabaseConnection> {
   await findOrThrow(id); // 404 if not found
 
-  const [row] = await db
+  const rows = await db
     .update(databaseConnections)
     .set({ status, updatedAt: new Date() })
     .where(eq(databaseConnections.id, id))
     .returning();
 
-  return sanitize(row!);
+  return sanitize(writtenRow(rows, id));
 }
 
 // ---------------------------------------------------------------------------
@@ -614,14 +624,14 @@ export async function getTableSchemaApi(
       (!requestedSchema || candidate.name === requestedSchema) &&
       candidate.tables.some((table) => table.name === tableName),
   );
-  if (!foundSchema)
+  const tableMeta = foundSchema?.tables.find((table) => table.name === tableName);
+  if (!foundSchema || !tableMeta)
     throw new NotFoundError(
       "Table",
       tableName,
       "Choose a table from the database schema endpoint and verify the schema parameter.",
     );
   const schema = requestedSchema ?? foundSchema.name;
-  const tableMeta = foundSchema.tables.find((table) => table.name === tableName)!;
   if (engine === "mongodb") {
     const docs = await executor.query<Record<string, unknown>>(
       JSON.stringify({ op: "sampleWorkbench", collection: tableName, limit: 50 }),
@@ -692,17 +702,19 @@ export async function getTableSchemaApi(
       is_primary_key: Boolean(column.pk),
       comment: null,
     }));
-    for (const index of idx) {
-      const indexColumns = await executor.query<MetadataRow>(
-        `PRAGMA ${quoteIdentifier(schema, engine)}.index_info(${quoteIdentifier(String(index.name), engine)})`,
-      );
-      indexes.push({
-        name: index.name,
-        columns: indexColumns.map((item) => item.name),
-        unique: Boolean(index.unique),
-        primary: index.origin === "pk",
-      });
-    }
+    indexes = await Promise.all(
+      idx.map(async (index) => {
+        const indexColumns = await executor.query<MetadataRow>(
+          `PRAGMA ${quoteIdentifier(schema, engine)}.index_info(${quoteIdentifier(String(index.name), engine)})`,
+        );
+        return {
+          name: index.name,
+          columns: indexColumns.map((item) => item.name),
+          unique: Boolean(index.unique),
+          primary: index.origin === "pk",
+        };
+      }),
+    );
     foreignKeys = fk.map((item) => ({
       name: `fk_${String(item.id)}`,
       columns: [item.from],
@@ -782,6 +794,11 @@ export async function getTableSchemaApi(
   };
 }
 
+/** A column list the catalog query already aggregated (e.g. `array_agg`), or null. */
+function aggregatedList(value: unknown): string[] | null {
+  return Array.isArray(value) ? (value as string[]) : null;
+}
+
 function groupMetadata(
   rows: MetadataRow[],
   nameKey: string,
@@ -793,13 +810,15 @@ function groupMetadata(
     const name = String(row[nameKey]);
     grouped.set(name, [...(grouped.get(name) ?? []), row]);
   }
-  return [...grouped].map(([name, items]) => ({
-    name,
-    columns: Array.isArray(items[0]?.columns)
-      ? (items[0]!.columns as string[])
-      : items.map((item) => String(item[columnKey])),
-    ...flags(items),
-  }));
+  return [...grouped].map(([name, items]) => {
+    const { unique, primary } = flags(items);
+    return {
+      name,
+      columns: aggregatedList(items[0]?.columns) ?? items.map((item) => String(item[columnKey])),
+      unique,
+      primary,
+    };
+  });
 }
 
 function groupForeignKeys(rows: MetadataRow[]): TableStructure["foreignKeys"] {
@@ -810,14 +829,14 @@ function groupForeignKeys(rows: MetadataRow[]): TableStructure["foreignKeys"] {
   }
   return [...grouped].map(([name, items]) => ({
     name,
-    columns: Array.isArray(items[0]?.columns)
-      ? (items[0]!.columns as string[])
-      : items.map((item) => String(item.column_name ?? item.from)),
+    columns:
+      aggregatedList(items[0]?.columns) ??
+      items.map((item) => String(item.column_name ?? item.from)),
     refSchema: items[0]?.ref_schema == null ? null : String(items[0].ref_schema),
     refTable: String(items[0]?.ref_table ?? items[0]?.foreign_table ?? items[0]?.table ?? ""),
-    refColumns: Array.isArray(items[0]?.ref_columns)
-      ? (items[0]!.ref_columns as string[])
-      : items.map((item) => String(item.ref_column ?? item.foreign_column ?? item.to)),
+    refColumns:
+      aggregatedList(items[0]?.ref_columns) ??
+      items.map((item) => String(item.ref_column ?? item.foreign_column ?? item.to)),
   }));
 }
 
@@ -904,7 +923,7 @@ export async function executeQueryStructured(
   id: string,
   query: string,
   limit?: number,
-  source: "mcp" | "app" = "mcp",
+  source: "mcp" | "app" = "app",
 ): Promise<StructuredQueryResult> {
   const row = await findOrThrow(id);
   if (row.status !== "enabled") {
@@ -924,7 +943,7 @@ export async function executeQueryStructured(
         : "Only SELECT, EXPLAIN, SHOW, and DESCRIBE statements are allowed. Write operations are blocked.";
     await db.insert(queryLogs).values({
       databaseConnectionId: row.id,
-      query,
+      query: row.type === "mongodb" ? (sanitizeToolArgs(query) ?? "") : sanitizeQuery(query),
       executionTimeMs: 0,
       rowCount: null,
       status: "blocked",
@@ -974,8 +993,9 @@ export async function executeQueryStructured(
     const fetchedRows = Array.isArray(rawRows) ? normalizeRows(rawRows) : [];
     truncated = fetchedRows.length > effectiveLimit;
     rows = fetchedRows.slice(0, effectiveLimit);
-    if (rows.length > 0) {
-      columns = Object.keys(rows[0]!).map((name) => ({ name }));
+    const [firstRow] = rows;
+    if (firstRow) {
+      columns = Object.keys(firstRow).map((name) => ({ name }));
     }
   } catch (err) {
     status = "error";
@@ -1055,44 +1075,6 @@ export async function getDatabaseLogs(id: string, limit = 50): Promise<QueryLogI
 }
 
 // ---------------------------------------------------------------------------
-// MCP-facing text output query execution
+// MCP-facing query execution lives in src/privacy/protectedQuery.ts: every result an AI
+// client receives goes through the privacy engine there.
 // ---------------------------------------------------------------------------
-
-export async function executeReadQuery(id: string, query: string, limit?: number): Promise<string> {
-  const row = await findOrThrow(id);
-
-  // Validate read-only before hitting the DB
-  try {
-    assertReadOnly(query, row.type as DbEngineType);
-  } catch (err) {
-    return JSON.stringify({
-      error: err instanceof Error ? err.message : String(err),
-      hint:
-        row.type === "mongodb"
-          ? 'MongoDB queries must be a JSON DSL: {"collection":"orders","filter":{},"projection":{},"sort":{},"limit":20}. Write/code-executing operators are blocked.'
-          : "Only SELECT, EXPLAIN, SHOW, and DESCRIBE statements are allowed. Write operations (INSERT, UPDATE, DELETE, DROP, etc.) are blocked.",
-    });
-  }
-
-  const res = await executeQueryStructured(id, query, limit);
-  if (!res.success) {
-    return JSON.stringify({
-      error: res.error,
-      hint:
-        row.type === "mongodb"
-          ? "Check your collection name and filter syntax. Use get_table_schema to see inferred fields and indexes."
-          : "Check your SQL syntax and column/table names. Use get_table_schema to verify the schema.",
-    });
-  }
-  const effectiveLimit = limit ?? MAX_ROWS;
-  const isTruncated = res.truncated;
-  return JSON.stringify({
-    row_count: res.rowCount,
-    truncated: isTruncated,
-    columns: res.columns.map((column) => column.name),
-    rows: res.rows,
-    hint: isTruncated
-      ? `Results capped at ${effectiveLimit} rows. Pass a higher 'limit' (max 1000) or add WHERE/LIMIT to your query.`
-      : `Query returned ${res.rowCount} row(s). Use get_table_schema to explore table structure.`,
-  });
-}

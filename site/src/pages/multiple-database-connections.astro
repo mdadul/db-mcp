@@ -1,0 +1,152 @@
+---
+import Article from "../layouts/Article.astro";
+
+const faqs = [
+  {
+    q: "Can the agent write to dev, test or staging?",
+    a: "No. DB MCP rejects write statements on every connection, whatever its environment. The database user you connect with should also be read-only, so the database itself enforces the same rule.",
+  },
+  {
+    q: "Can each environment have its own privacy rules?",
+    a: "Not today. The privacy policy is one global setting that applies to every connection. To protect production more strictly, connect with a read-only user that can only reach the data you want the agent to see, and hide tables that hold secrets in the global policy.",
+  },
+  {
+    q: "How does the agent know which connection is production?",
+    a: "Each connection's name and environment label are returned by list_databases. Use clear names such as Orders dev and Orders prod, and say which environment you want in your prompt.",
+  },
+];
+
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqs.map((f) => ({
+    "@type": "Question",
+    name: f.q,
+    acceptedAnswer: { "@type": "Answer", text: f.a },
+  })),
+};
+---
+
+<Article
+  title="Connect Dev, Test, Staging and Prod Databases to AI Agents"
+  description="Add dev, test, staging and prod databases to DB MCP as separate connections, label each one, and keep production data safe from AI coding agents."
+  kicker="Guide"
+  heading="Connect dev, test, staging and prod databases"
+  updated="2026-12-03"
+>
+  <Fragment slot="head">
+    <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
+  </Fragment>
+
+  <p>
+    Most developers have more than one database. There is a local dev copy, a test database for
+    automated checks, a staging environment that mirrors production, and the production database
+    itself. An AI agent should be able to work with each of them, but it should never reach
+    production by accident.
+  </p>
+
+  <h2>How DB MCP handles several connections</h2>
+  <p>
+    Each database is its own connection, with its own name, type and credentials. Add as many as you
+    need in Connections. Every connection also has an environment label: dev, test, staging, prod,
+    or a name of your own. The app shows production, staging and development labels in different
+    colours, so the risk is visible at a glance.
+  </p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Environment</th>
+          <th scope="col">What the agent is for</th>
+          <th scope="col">Access to give the agent</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>dev</td>
+          <td>Exploring the schema and drafting queries</td>
+          <td>A read-only user. Sample or anonymised data where you can</td>
+        </tr>
+        <tr>
+          <td>test</td>
+          <td>Checking data behind automated tests</td>
+          <td>A read-only user. Avoid real personal data where possible</td>
+        </tr>
+        <tr>
+          <td>staging</td>
+          <td>Reproducing issues on production-like data</td>
+          <td>A read-only user, with the privacy policy set to strict</td>
+        </tr>
+        <tr>
+          <td>prod</td>
+          <td>Answering questions from live data</td>
+          <td>A read-only user, ideally on a replica. Hide tables that hold secrets</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Set up the connections</h2>
+  <ol>
+    <li>
+      Add one connection per environment. Use clear names such as <code>Orders dev</code> and{" "}
+      <code>Orders prod</code> so you can tell them apart in your AI client.
+    </li>
+    <li>Set the Environment field to dev, test, staging or prod.</li>
+    <li>
+      Create a read-only database user for each connection, and use that user in DB MCP, not an
+      admin account.
+    </li>
+    <li>
+      Open the AI Clients page and connect your client. It can then see every enabled connection.
+    </li>
+    <li>
+      In your prompt, name the environment you want, for example "check the orders table on
+      staging".
+    </li>
+  </ol>
+
+  <h2>How the agent picks a connection</h2>
+  <p>
+    When the agent calls <code>list_databases</code>, DB MCP returns each enabled connection with
+    its <code>database_id</code>, name, database type and environment. The agent passes the{" "}
+    <code>database_id</code> to every later call, so it can choose the right environment from the
+    name and label. This is an example, trimmed to the main fields:
+  </p>
+  <pre><code>{`{
+  "databases": [
+    { "database_id": "3f1c…", "name": "Orders dev",  "type": "postgresql", "environment": "dev" },
+    { "database_id": "9a7e…", "name": "Orders prod", "type": "postgresql", "environment": "prod" }
+  ]
+}`}</code></pre>
+
+  <h2>Limit what production exposes</h2>
+  <p class="callout">
+    The privacy policy is global. It applies to every connection, so you cannot set a stricter rule
+    for production alone. Protect production with a read-only user, and hide the tables that hold
+    secrets in the global policy.
+  </p>
+  <ul>
+    <li>Hidden tables are left out of schema results, and queries that touch them are rejected.</li>
+    <li>
+      Sensitive columns come back masked, so the agent can use the data without seeing it in full.
+    </li>
+    <li>Write statements are rejected on every connection.</li>
+  </ul>
+
+  <h2>Frequently asked questions</h2>
+  <div class="faq">
+    {faqs.map((f, i) => (
+      <details open={i === 0}>
+        <summary>{f.q}</summary>
+        <p>{f.a}</p>
+      </details>
+    ))}
+  </div>
+
+  <p>
+    Next, read the <a href="/best-mcp-tools-for-databases/">comparison of MCP database tools</a>, or{" "}
+    <a href="/install/">install DB MCP</a> and add your first connection.
+  </p>
+</Article>

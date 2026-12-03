@@ -50,6 +50,27 @@
       "when": 1795416484443,
       "tag": "0006_drop_analyst_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796229201705,
+      "tag": "0007_privacy_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796235056236,
+      "tag": "0008_global_privacy_policy",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796272831293,
+      "tag": "0009_mcp_client",
+      "breakpoints": true
     }
   ]
 }

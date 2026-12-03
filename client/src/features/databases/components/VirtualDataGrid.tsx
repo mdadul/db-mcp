@@ -207,7 +207,10 @@ export function VirtualDataGrid({
       ...ordered.filter((name) => !pinned.includes(name)),
     ];
   }, [baseColumns, order, pinned]);
-  const shownColumns = names.map((name) => byName.get(name)!);
+  const shownColumns = names.flatMap((name) => {
+    const column = byName.get(name);
+    return column ? [column] : [];
+  });
   const widthFor = (name: string) => widths[name] ?? DEFAULT_WIDTH;
   const lefts = (() => {
     let x = ROW_NUMBER_WIDTH;
@@ -264,6 +267,7 @@ export function VirtualDataGrid({
   );
 
   const headerHeight = rowHeight() * (showFilters ? 2 : 1);
+  // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual is not React Compiler compatible; the app does not use the compiler and this component reads the virtualizer fresh each render
   const rowVirtualizer = useVirtualizer({
     count: visible.length,
     getScrollElement: () => scrollRef.current,
@@ -273,15 +277,21 @@ export function VirtualDataGrid({
   });
 
   const columnNames = shownColumns.map((column) => column.name);
-  const visibleRows = visible.map((index) => rows[index]!);
+  const visibleRows = visible.flatMap((index) => {
+    const row = rows[index];
+    return row ? [row] : [];
+  });
   const selectedRow = selection ? rows[selection.row] : undefined;
   const copy = (text: string) => onCopy?.(text);
   const move = (name: string, delta: -1 | 1) => {
     const next = [...names];
     const index = next.indexOf(name);
     const target = index + delta;
-    if (target < 0 || target >= next.length) return;
-    [next[index], next[target]] = [next[target]!, next[index]!];
+    const current = next[index];
+    const other = next[target];
+    if (current === undefined || other === undefined) return;
+    next[index] = other;
+    next[target] = current;
     setOrder(next);
   };
   const togglePin = (name: string) =>
@@ -438,7 +448,8 @@ export function VirtualDataGrid({
             style={{ width: totalWidth, minWidth: "100%", height: rowVirtualizer.getTotalSize() }}
           >
             {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-              const source = visible[virtualRow.index]!;
+              const source = visible[virtualRow.index];
+              if (source === undefined) return null;
               return (
                 <div
                   key={virtualRow.key}

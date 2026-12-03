@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://dbmcp.mdadul.dev/sitemap.xml
+Sitemap: https://dbmcp.mdadul.dev/sitemap-index.xml

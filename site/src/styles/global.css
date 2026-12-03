@@ -1,25 +1,90 @@
+/* Editorial theme: paper background, warm ink, one vermilion accent, hairline rules.
+   Product figures (terminal windows, code blocks, the inverse band) are dark insets that
+   re-map the tokens below, so their text stays readable on a light page. */
+
 :root {
-  --bg: #07090f;
-  --bg-2: #0b0f1a;
-  --card: rgba(255, 255, 255, 0.025);
-  --card-hover: rgba(255, 255, 255, 0.045);
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.14);
-  --fg: #eef1f8;
-  --fg-2: #b4bccf;
-  --mut: #7d879e;
-  --cyan: #22d3ee;
-  --blue: #2563eb;
-  --green: #34d399;
-  --amber: #fbbf24;
-  --red: #f87171;
-  --grad: linear-gradient(135deg, #67e8f9 0%, #22d3ee 35%, #3b82f6 100%);
-  --radius: 14px;
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  color-scheme: light;
+  --bg: #f3efe6;
+  --bg-2: #e9e3d5;
+  --card: #faf7f0;
+  --surface: #faf7f0;
+  --line: rgba(20, 19, 15, 0.12);
+  --line-strong: rgba(20, 19, 15, 0.24);
+  --fg: #14130f;
+  --fg-2: #3d3a33;
+  --mut: #6b665a;
+  /* Vermilion accent, text-safe on paper. Dark insets re-map it to a lighter tone. */
+  --accent: #b4421a;
+  --cyan: #b4421a;
+  --blue: #b4421a;
+  --highlight: #f6b89a;
+  --green: #2f6b3a;
+  --amber: #9a5b00;
+  --red: #b42318;
+  --grad: linear-gradient(135deg, #b4421a, #d9722f);
+  --radius: 6px;
+  --serif: "Instrument Serif", "New York", ui-serif, Georgia, "Times New Roman", serif;
   --sans:
-    "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", system-ui,
-    sans-serif;
+    "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  --band: #14130f;
+}
+
+/* Dark theme: the same tokens, re-mapped. data-theme is set before first paint by the
+   inline script in Base.astro, from the visitor's choice or the operating system. */
+:root[data-theme="dark"] {
   color-scheme: dark;
+  --bg: #0f0e0c;
+  --bg-2: #171612;
+  --card: #1a1915;
+  --surface: #1a1915;
+  --line: rgba(243, 239, 230, 0.12);
+  --line-strong: rgba(243, 239, 230, 0.24);
+  --fg: #f3efe6;
+  --fg-2: #cbc5b6;
+  --mut: #958f81;
+  /* Brighter vermilion so accent text keeps its contrast on dark paper. */
+  --accent: #f29a6e;
+  --cyan: #f29a6e;
+  --blue: #f29a6e;
+  --highlight: #f6b89a;
+  --green: #6ee7a3;
+  --amber: #fcd34d;
+  --red: #fca5a5;
+  --band: #1d1c17;
+  --grad: linear-gradient(135deg, #f29a6e, #f6b89a);
+}
+
+/* Dark product figures. */
+.window,
+.sim,
+.codeblock {
+  --fg: #eef1f8;
+  --fg-2: #c2c9d9;
+  --mut: #97a0b5;
+  --accent: #f6b89a;
+  --cyan: #f6b89a;
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --card: rgba(255, 255, 255, 0.04);
+  --green: #6ee7a3;
+  --amber: #fcd34d;
+  --red: #fca5a5;
+  color: var(--fg-2);
+}
+
+/* Inverse band: paper text on ink. */
+.inverse {
+  --fg: #f3efe6;
+  --fg-2: #d3cdbf;
+  --mut: #a39d8e;
+  --accent: #f6b89a;
+  --cyan: #f6b89a;
+  --line: rgba(255, 255, 255, 0.12);
+  --line-strong: rgba(255, 255, 255, 0.22);
+  --card: rgba(255, 255, 255, 0.04);
+  background: var(--band);
+  color: var(--fg-2);
 }
 
 *,
@@ -30,7 +95,7 @@
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 80px;
+  scroll-padding-top: 88px;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -38,8 +103,9 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--fg);
-  font: 16px/1.65 var(--sans);
+  font: 400 17px/1.6 var(--sans);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   overflow-x: hidden;
 }
 
@@ -53,28 +119,52 @@ a {
   text-decoration: none;
 }
 
+p {
+  margin: 0;
+}
+
+h1,
+h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 400;
+  color: var(--fg);
+}
+
+h3,
+h4 {
+  margin: 0;
+  font-family: var(--sans);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+}
+
 ::selection {
-  background: rgba(34, 211, 238, 0.3);
+  background: rgba(180, 66, 26, 0.22);
 }
 
 :focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
-  border-radius: 6px;
+  border-radius: 3px;
 }
 
 .container {
   width: 100%;
-  max-width: 1160px;
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 32px;
 }
 
+/* Italic serif accent inside headlines. */
 .grad-text {
-  background: var(--grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  font-family: var(--serif);
+  font-style: italic;
+  color: var(--accent);
+  background: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
 }
 
 .mono {
@@ -88,20 +178,16 @@ a {
   gap: 8px;
   height: 46px;
   padding: 0 20px;
-  border-radius: 10px;
-  font-weight: 600;
-  font-size: 15px;
   border: 1px solid transparent;
-  transition:
-    transform 0.15s ease,
-    background 0.15s ease,
-    border-color 0.15s ease,
-    box-shadow 0.2s ease;
+  border-radius: var(--radius);
+  font: 500 15px/1 var(--sans);
+  letter-spacing: -0.005em;
   white-space: nowrap;
   cursor: pointer;
-}
-.btn:hover {
-  transform: translateY(-1px);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 .btn svg {
   width: 18px;
@@ -110,70 +196,73 @@ a {
 }
 .btn-primary {
   background: var(--fg);
-  color: #05070c;
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.1),
-    0 8px 30px -8px rgba(34, 211, 238, 0.5);
+  color: var(--bg);
 }
 .btn-primary:hover {
-  background: #fff;
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.2),
-    0 12px 40px -8px rgba(34, 211, 238, 0.7);
+  background: var(--accent);
+  color: var(--bg);
 }
 .btn-ghost {
-  background: rgba(255, 255, 255, 0.04);
+  background: transparent;
   border-color: var(--line-strong);
   color: var(--fg);
 }
 .btn-ghost:hover {
-  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--fg);
+  background: color-mix(in oklab, var(--fg) 6%, transparent);
 }
 .btn-sm {
   height: 36px;
   padding: 0 14px;
   font-size: 14px;
-  border-radius: 9px;
 }
 
-/* ---------- Section headings ---------- */
+/* ---------- Sections ---------- */
 .section {
-  padding: 112px 0;
   position: relative;
+  padding: 136px 0;
+  border-top: 1px solid var(--line);
 }
 .section-head {
-  max-width: 680px;
-  margin: 0 auto 56px;
-  text-align: center;
+  max-width: 860px;
+  margin: 0 0 72px;
 }
 .kicker {
-  display: inline-block;
-  font: 500 13px/1 var(--mono);
-  color: var(--cyan);
-  letter-spacing: 0.06em;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+  font: 500 12px/1 var(--mono);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  margin-bottom: 16px;
+  color: var(--accent);
+}
+.kicker::before {
+  content: "";
+  width: 28px;
+  height: 1px;
+  background: currentColor;
 }
 .section-head h2 {
-  font-size: clamp(30px, 4.2vw, 46px);
-  line-height: 1.1;
-  letter-spacing: -0.03em;
-  margin: 0 0 16px;
-  font-weight: 700;
+  margin-bottom: 22px;
+  font-size: clamp(40px, 5.4vw, 72px);
+  line-height: 1.02;
+  letter-spacing: -0.02em;
 }
 .section-head p {
-  margin: 0;
+  max-width: 640px;
+  font-size: 19px;
+  line-height: 1.55;
   color: var(--fg-2);
-  font-size: 18px;
 }
 
 /* ---------- Reveal on scroll ---------- */
 .reveal {
   opacity: 0;
-  transform: translateY(16px);
+  transform: translateY(14px);
   transition:
-    opacity 0.6s ease,
-    transform 0.6s ease;
+    opacity 0.7s ease,
+    transform 0.7s ease;
 }
 .reveal.in {
   opacity: 1;
@@ -196,22 +285,32 @@ a {
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 900px) {
   .section {
-    padding: 64px 0;
+    padding: 104px 0;
   }
   .section-head {
-    margin-bottom: 32px;
+    margin-bottom: 52px;
+  }
+}
+
+@media (max-width: 720px) {
+  .section {
+    padding: 80px 0;
+  }
+  .section-head {
+    margin-bottom: 40px;
+  }
+  .section-head p {
+    font-size: 17px;
   }
   .container {
-    padding-right: 20px;
-    padding-left: 20px;
+    padding: 0 20px;
   }
 }
 
 @media (max-width: 360px) {
   .container {
-    padding-right: 16px;
-    padding-left: 16px;
+    padding: 0 16px;
   }
 }

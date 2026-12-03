@@ -1,0 +1,337 @@
+<!doctype html>
+<!--
+  Source for public/og-image.png (1200x630). Edit this file, then run
+  `bun run og` from site/ to re-render the PNG.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>DB MCP social image</title>
+    <style>
+      :root {
+        --bg: #07090f;
+        --line: rgba(255, 255, 255, 0.08);
+        --line-strong: rgba(255, 255, 255, 0.14);
+        --fg: #eef1f8;
+        --fg-2: #b4bccf;
+        --mut: #7d879e;
+        --cyan: #22d3ee;
+        --green: #34d399;
+        --amber: #fbbf24;
+        --red: #f87171;
+        --grad: linear-gradient(135deg, #67e8f9 0%, #22d3ee 35%, #3b82f6 100%);
+        --mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+        --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+      .canvas {
+        position: relative;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+      }
+      .grid {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(var(--line) 1px, transparent 1px),
+          linear-gradient(90deg, var(--line) 1px, transparent 1px);
+        background-size: 56px 56px;
+        background-position: -8px -8px;
+        -webkit-mask-image: radial-gradient(ellipse 80% 90% at 30% 10%, #000 20%, transparent 75%);
+        opacity: 0.6;
+      }
+      .glow {
+        position: absolute;
+        left: -200px;
+        top: -360px;
+        width: 1100px;
+        height: 780px;
+        background: radial-gradient(
+          closest-side,
+          rgba(34, 211, 238, 0.24),
+          rgba(37, 99, 235, 0.12) 55%,
+          transparent
+        );
+        filter: blur(20px);
+      }
+      .glow-2 {
+        position: absolute;
+        right: -260px;
+        bottom: -360px;
+        width: 900px;
+        height: 700px;
+        background: radial-gradient(closest-side, rgba(37, 99, 235, 0.2), transparent);
+        filter: blur(30px);
+      }
+
+      /* ---- Left column ---- */
+      .left {
+        position: absolute;
+        left: 72px;
+        top: 64px;
+        bottom: 64px;
+        width: 580px;
+        display: flex;
+        flex-direction: column;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      .brand img {
+        width: 56px;
+        height: 56px;
+      }
+      .brand .name {
+        font-size: 30px;
+        font-weight: 750;
+        letter-spacing: -0.02em;
+      }
+      .brand .tag {
+        margin-left: 4px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(34, 211, 238, 0.12);
+        color: var(--cyan);
+        font-size: 15px;
+        font-weight: 600;
+      }
+      h1 {
+        margin: 44px 0 0;
+        font-size: 62px;
+        line-height: 1.04;
+        letter-spacing: -0.045em;
+        font-weight: 760;
+      }
+      .grad-text {
+        background: var(--grad);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .sub {
+        margin: 22px 0 0;
+        font-size: 22px;
+        line-height: 1.45;
+        color: var(--fg-2);
+        max-width: 520px;
+      }
+      .foot {
+        margin-top: auto;
+        display: flex;
+        align-items: center;
+        gap: 22px;
+        font-size: 17px;
+        color: var(--mut);
+      }
+      .foot span {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .foot svg {
+        color: var(--green);
+      }
+      .dbs {
+        display: flex;
+        gap: 10px;
+        margin-top: 30px;
+      }
+      .db {
+        padding: 7px 13px;
+        border-radius: 9px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid var(--line-strong);
+        font: 500 15px var(--mono);
+        color: var(--fg-2);
+      }
+
+      /* ---- Right column: app icon ---- */
+      .mark {
+        position: absolute;
+        left: 935px;
+        top: 315px;
+        width: 0;
+        height: 0;
+      }
+      .mark > * {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+      }
+      .mark-glow {
+        width: 560px;
+        height: 560px;
+        border-radius: 50%;
+        background: radial-gradient(
+          closest-side,
+          rgba(34, 211, 238, 0.32),
+          rgba(37, 99, 235, 0.14) 55%,
+          transparent
+        );
+        filter: blur(16px);
+      }
+      .ring {
+        border-radius: 50%;
+        border: 1px solid rgba(103, 232, 249, 0.16);
+      }
+      .ring-1 {
+        width: 360px;
+        height: 360px;
+        border-color: rgba(103, 232, 249, 0.24);
+      }
+      .ring-2 {
+        width: 480px;
+        height: 480px;
+      }
+      .ring-3 {
+        width: 600px;
+        height: 600px;
+        border-style: dashed;
+        border-color: rgba(103, 232, 249, 0.1);
+      }
+      .mark img {
+        width: 260px;
+        height: 260px;
+        filter: drop-shadow(0 30px 60px rgba(34, 211, 238, 0.35))
+          drop-shadow(0 20px 30px rgba(0, 0, 0, 0.6));
+      }
+
+      .float {
+        position: absolute;
+        z-index: 3;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 11px 18px 11px 11px;
+        border-radius: 12px;
+        background: rgba(14, 19, 33, 0.92);
+        border: 1px solid var(--line-strong);
+        box-shadow: 0 20px 50px -20px rgba(0, 0, 0, 0.9);
+        font-size: 15px;
+        white-space: nowrap;
+      }
+      .float b {
+        display: block;
+        color: var(--fg);
+      }
+      .float .detail {
+        color: var(--mut);
+        font: 13px var(--mono);
+      }
+      .fi {
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+      }
+      .readonly {
+        left: 950px;
+        top: 104px;
+      }
+      .readonly .fi {
+        background: rgba(52, 211, 153, 0.14);
+        color: var(--green);
+      }
+      .blocked {
+        left: 704px;
+        top: 438px;
+      }
+      .blocked .fi {
+        background: rgba(248, 113, 113, 0.14);
+        color: var(--red);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="canvas">
+      <div class="grid"></div>
+      <div class="glow"></div>
+      <div class="glow-2"></div>
+
+      <div class="left">
+        <div class="brand">
+          <img src="../public/icon.svg" alt="" />
+          <span class="name">DB MCP</span>
+          <span class="tag">Open source</span>
+        </div>
+
+        <h1>
+          Give your AI agent <span class="grad-text">read-only</span> access to your databases
+        </h1>
+        <p class="sub">
+          A free desktop app that serves your databases to Claude, Cursor and any MCP client over
+          localhost.
+        </p>
+
+        <div class="dbs">
+          <span class="db">PostgreSQL</span>
+          <span class="db">MySQL</span>
+          <span class="db">SQLite</span>
+          <span class="db">Redshift</span>
+          <span class="db">MongoDB</span>
+        </div>
+
+        <div class="foot">
+          <span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+            No account
+          </span>
+          <span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+            No cloud
+          </span>
+          <span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+            macOS · Windows · Linux
+          </span>
+        </div>
+      </div>
+
+      <div class="mark">
+        <div class="mark-glow"></div>
+        <div class="ring ring-3"></div>
+        <div class="ring ring-2"></div>
+        <div class="ring ring-1"></div>
+        <img src="../public/icon.svg" alt="" />
+      </div>
+
+      <div class="float readonly">
+        <span class="fi">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+        </span>
+        <div>
+          <b>Read-only</b>
+          <span class="detail">SELECT · 14 rows</span>
+        </div>
+      </div>
+
+      <div class="float blocked">
+        <span class="fi">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg>
+        </span>
+        <div>
+          <b>Write blocked</b>
+          <span class="detail">DELETE FROM users …</span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

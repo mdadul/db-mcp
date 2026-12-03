@@ -12,6 +12,20 @@ export type {
   BrowseRowsResult,
 } from "@server/api/routes/databases/types.ts";
 export { DB_ENGINE_TYPES } from "@server/api/routes/databases/types.ts";
+export {
+  CATEGORY_EXAMPLES,
+  CATEGORY_LABELS,
+  COLUMN_ACTIONS,
+  LIMIT_BOUNDS,
+  MAX_COLUMN_RULES,
+  MAX_HIDDEN_TABLES,
+  MODE_CATEGORY_DEFAULTS,
+  PII_CATEGORIES,
+  PRIVACY_MODES,
+  type ColumnAction,
+  type PiiCategory,
+  type PrivacyMode,
+} from "@server/privacy/constants.ts";
 import type { DbEngineType } from "@server/api/routes/databases/types.ts";
 
 // ---------------------------------------------------------------------------
@@ -28,16 +42,18 @@ export interface DbEngineConfig {
   sslRequired: boolean; // true = SSL forced regardless of toggle
 }
 
+const POSTGRESQL_ENGINE: DbEngineConfig = {
+  type: "postgresql",
+  label: "PostgreSQL",
+  badge: "5432",
+  hint: "Supabase, Neon, AWS RDS, CockroachDB",
+  defaultPort: 5432,
+  requiresNetwork: true,
+  sslRequired: false,
+};
+
 export const DB_ENGINES: DbEngineConfig[] = [
-  {
-    type: "postgresql",
-    label: "PostgreSQL",
-    badge: "5432",
-    hint: "Supabase, Neon, AWS RDS, CockroachDB",
-    defaultPort: 5432,
-    requiresNetwork: true,
-    sslRequired: false,
-  },
+  POSTGRESQL_ENGINE,
   {
     type: "mysql",
     label: "MySQL",
@@ -75,6 +91,11 @@ export const DB_ENGINES: DbEngineConfig[] = [
     sslRequired: false,
   },
 ];
+
+/** Registry entry for an engine type. An unknown type falls back to PostgreSQL, the form's default engine. */
+export function engineConfig(type: DbEngineType): DbEngineConfig {
+  return DB_ENGINES.find((engine) => engine.type === type) ?? POSTGRESQL_ENGINE;
+}
 
 export interface DatabaseTestResultState {
   id: string;

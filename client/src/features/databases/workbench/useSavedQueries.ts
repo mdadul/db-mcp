@@ -18,10 +18,12 @@ function readSaved(): Record<string, SavedQuery[]> {
   return {};
 }
 
+const NO_SAVED_QUERIES: SavedQuery[] = [];
+
 /** Named queries per connection, persisted to localStorage. */
 export function useSavedQueries(connectionId: string) {
   const [byConnection, setByConnection] = useState<Record<string, SavedQuery[]>>(readSaved);
-  const items = byConnection[connectionId] ?? [];
+  const items = byConnection[connectionId] ?? NO_SAVED_QUERIES;
 
   const persist = useCallback((next: Record<string, SavedQuery[]>) => {
     setByConnection(next);

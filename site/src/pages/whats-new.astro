@@ -1,0 +1,132 @@
+---
+import Article from "../layouts/Article.astro";
+import { loadReleaseNotes } from "../data/releases";
+import { REPO } from "../data/site";
+
+const { releases, available } = await loadReleaseNotes();
+const newest = releases[0]?.version;
+
+const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+---
+
+<Article
+  title="What's New in DB MCP: Release Notes"
+  description="Release notes for DB MCP: what changed in each published version, and how to update from the app or the installers on GitHub."
+  kicker="Release notes"
+  heading="What’s new"
+  updated="2026-12-03"
+>
+  {releases.map((release) => (
+    <section class="release" id={release.tag}>
+      <header>
+        <h2>
+          <a href={`#${release.tag}`}>DB MCP {release.tag}</a>
+          {release.version === newest && <span class="badge">Latest</span>}
+          {release.prerelease && <span class="badge muted">Pre-release</span>}
+        </h2>
+        <p class="meta">
+          {release.publishedAt && (
+            <time datetime={release.publishedAt}>{formatDate(release.publishedAt)}</time>
+          )}
+          <span aria-hidden="true">·</span>
+          <a href={release.url} target="_blank" rel="noopener">
+            Download on GitHub
+          </a>
+        </p>
+      </header>
+      <div class="notes" set:html={release.html} />
+    </section>
+  ))}
+
+  {!available && (
+    <p>
+      The release list could not be loaded when this page was built. Read the notes on
+      <a href={`${REPO}/releases`} target="_blank" rel="noopener">
+        GitHub Releases
+      </a>
+      .
+    </p>
+  )}
+
+  <p class="earlier">
+    Earlier versions are listed on{" "}
+    <a href={`${REPO}/releases`} target="_blank" rel="noopener">
+      GitHub Releases
+    </a>
+    .
+  </p>
+</Article>
+
+<style>
+  .release {
+    padding: 48px 0 8px;
+    border-top: 1px solid var(--line-strong);
+  }
+  .release:first-of-type {
+    padding-top: 8px;
+    border-top: 0;
+  }
+  .release header {
+    margin-bottom: 8px;
+  }
+  .release h2 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 0;
+  }
+  .release h2 a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .release h2 a:hover {
+    color: var(--accent);
+  }
+  .badge {
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--bg);
+    font: 500 11px/1 var(--mono);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .badge.muted {
+    background: transparent;
+    border: 1px solid var(--line-strong);
+    color: var(--mut);
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin: 0;
+    font-size: 14px;
+    color: var(--mut);
+  }
+  .meta a {
+    color: var(--fg-2);
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
+  }
+  .meta a:hover {
+    color: var(--accent);
+  }
+  .earlier {
+    margin-top: 56px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+    font-size: 15px;
+  }
+  .earlier a {
+    color: var(--accent);
+  }
+</style>

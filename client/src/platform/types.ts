@@ -73,7 +73,8 @@ export type AiClientId =
   | "cursor"
   | "vscode"
   | "windsurf"
-  | "lm-studio";
+  | "lm-studio"
+  | "opencode";
 
 export interface AiClient {
   id: AiClientId;

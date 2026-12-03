@@ -1,3 +1,4 @@
+import { currentMcpClient } from "../mcp/clientIdentity.ts";
 import { db } from "./client.ts";
 import { toolCalls } from "./schema.ts";
 
@@ -69,9 +70,12 @@ export function logToolCall(
   databaseConnectionId?: string,
   args?: unknown,
 ): void {
+  const client = currentMcpClient();
   db.insert(toolCalls)
     .values({
       tool,
+      clientName: client?.name ?? null,
+      clientVersion: client?.version ?? null,
       status,
       databaseConnectionId: databaseConnectionId ?? null,
       args: sanitizeToolArgs(args),

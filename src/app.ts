@@ -3,6 +3,7 @@ import { Hono, type ErrorHandler } from "hono";
 import { activityRoutes } from "./api/routes/activity/index.ts";
 import { databaseRoutes } from "./api/routes/databases/index.ts";
 import { healthRoutes } from "./api/routes/health/index.ts";
+import { privacyRoutes } from "./api/routes/privacy/index.ts";
 import { statsRoutes } from "./api/routes/stats/index.ts";
 import { AppError } from "./errors.ts";
 
@@ -24,6 +25,7 @@ export const handleAppError: ErrorHandler = (err, c) => {
 export const app = new Hono()
   .route("/api", healthRoutes)
   .route("/api/databases", databaseRoutes)
+  .route("/api/privacy", privacyRoutes)
   .route("/api/stats", statsRoutes)
   .route("/api/activity", activityRoutes);
 

@@ -1,6 +1,6 @@
 export const REPO = "https://github.com/mdadul/db-mcp";
 export const RELEASES = `${REPO}/releases/latest`;
-export const INSTALL = "/install";
+export const INSTALL = "/install/";
 export const ISSUES = `${REPO}/issues`;
 export const MCP_URL = "http://127.0.0.1:4080/mcp";
 
@@ -12,13 +12,28 @@ export const databases = [
   { name: "MongoDB", img: "/mongodb.svg", note: "Atlas · self-hosted · DocumentDB" },
 ];
 
+/** Brand marks in /public/ai-clients, keyed by client id (the same ids as setupTabs). */
+export const CLIENT_MARKS: Record<string, string> = {
+  "claude-code": "/ai-clients/claude-code.svg",
+  "claude-desktop": "/ai-clients/claude.svg",
+  cursor: "/ai-clients/cursor.svg",
+  vscode: "/ai-clients/vscode.svg",
+  windsurf: "/ai-clients/windsurf.svg",
+  "lm-studio": "/ai-clients/lmstudio.svg",
+  opencode: "/ai-clients/opencode.svg",
+};
+
+/** Single-colour marks (black on paper). They are inverted in dark mode so they stay visible. */
+export const MONO_CLIENT_MARKS = new Set(["cursor", "windsurf", "lm-studio", "opencode"]);
+
 export const clients = [
-  "Claude Code",
-  "Claude Desktop",
-  "Cursor",
-  "VS Code",
-  "Windsurf",
-  "LM Studio",
+  { id: "claude-code", name: "Claude Code" },
+  { id: "claude-desktop", name: "Claude Desktop" },
+  { id: "cursor", name: "Cursor" },
+  { id: "vscode", name: "VS Code" },
+  { id: "windsurf", name: "Windsurf" },
+  { id: "lm-studio", name: "LM Studio" },
+  { id: "opencode", name: "OpenCode" },
 ];
 
 export const tools = [
@@ -66,6 +81,19 @@ export const setupTabs = [
     code: JSON.stringify({ mcpServers: { "db-mcp": { serverUrl: MCP_URL } } }, null, 2),
   },
   {
+    id: "opencode",
+    label: "OpenCode",
+    file: "~/.config/opencode/opencode.json",
+    code: JSON.stringify(
+      {
+        $schema: "https://opencode.ai/config.json",
+        mcp: { servers: { "db-mcp": { type: "remote", url: MCP_URL, oauth: false } } },
+      },
+      null,
+      2,
+    ),
+  },
+  {
     id: "claude-desktop",
     label: "Claude Desktop",
     file: "claude_desktop_config.json",
@@ -95,7 +123,7 @@ export const faqs: FaqItem[] = [
   },
   {
     q: "Which AI tools work with it?",
-    a: "Any client that speaks MCP over HTTP. The app writes the config for Claude Desktop, Cursor, VS Code, Windsurf and LM Studio, and shows a snippet for everything else, including Claude Code.",
+    a: "Any client that speaks MCP over HTTP. The app writes the config for Claude Desktop, Cursor, VS Code, Windsurf, LM Studio and OpenCode, and shows a snippet for everything else, including Claude Code.",
   },
   {
     q: "Is there a hosted or web version?",

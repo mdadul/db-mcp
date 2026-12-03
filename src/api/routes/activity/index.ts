@@ -5,6 +5,8 @@ import { Hono } from "hono";
 import { db } from "../../../db/client.ts";
 import { sanitizeToolArgs } from "../../../db/logToolCall.ts";
 import { databaseConnections, queryLogs, toolCalls } from "../../../db/schema.ts";
+import { describeMcpClient } from "../../../mcp/clientCatalog.ts";
+import { PII_CATEGORIES, type PrivacyAuditSummary } from "../../../privacy/constants.ts";
 import { toCsv } from "./csv.ts";
 import { activityExportSchema, activityQuerySchema, type ActivityFilters } from "./schema.ts";
 
@@ -13,6 +15,7 @@ export const ACTIVITY_EXPORT_LIMIT = 10_000;
 const EXPORT_COLUMNS = [
   "createdAt",
   "source",
+  "client",
   "kind",
   "tool",
   "databaseName",
@@ -22,9 +25,63 @@ const EXPORT_COLUMNS = [
   "error",
   "hint",
   "args",
+  "privacyMode",
+  "privacy",
 ] as const;
 
-function errorHint(error: string | null, status: string): string | null {
+const stringList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+const countOf = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
+
+/**
+ * Reads query_logs.privacy_summary. Only the known name and count fields are copied, so nothing
+ * else stored in the column can reach the API, the UI or an export.
+ */
+function parsePrivacySummary(value: string | null): PrivacyAuditSummary | null {
+  if (!value) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const raw = parsed as Record<string, unknown>;
+  const detections: PrivacyAuditSummary["value_detections"] = {};
+  if (typeof raw.value_detections === "object" && raw.value_detections !== null) {
+    for (const category of PII_CATEGORIES) {
+      const detected = countOf((raw.value_detections as Record<string, unknown>)[category]);
+      if (detected > 0) detections[category] = detected;
+    }
+  }
+  return {
+    masked_columns: stringList(raw.masked_columns),
+    hashed_columns: stringList(raw.hashed_columns),
+    blocked_columns: stringList(raw.blocked_columns),
+    masked_values: countOf(raw.masked_values),
+    value_detections: detections,
+    blocked_nested_fields: countOf(raw.blocked_nested_fields),
+    truncated_by:
+      raw.truncated_by === "rows" || raw.truncated_by === "response_size" ? raw.truncated_by : null,
+    rejected: raw.rejected === true,
+  };
+}
+
+/** True when the privacy policy changed what the AI client received. */
+const dataProtected = sql`(
+  json_array_length(${queryLogs.privacySummary}, '$.masked_columns')
+  + json_array_length(${queryLogs.privacySummary}, '$.hashed_columns')
+  + json_array_length(${queryLogs.privacySummary}, '$.blocked_columns')
+  + coalesce(json_extract(${queryLogs.privacySummary}, '$.blocked_nested_fields'), 0) > 0
+  OR json_extract(${queryLogs.privacySummary}, '$.value_detections') <> '{}'
+)`;
+const policyRejected = sql`json_extract(${queryLogs.privacySummary}, '$.rejected') = 1`;
+
+function errorHint(error: string | null, status: string, privacyRejected = false): string | null {
+  if (privacyRejected) {
+    return "The global privacy policy rejected this query before it ran. If the AI client needs this data, change the privacy mode or column rules in Settings.";
+  }
   if (!error && status !== "error" && status !== "timeout" && status !== "blocked") return null;
   if (!error && status === "error") {
     return "The operation failed. Check the database connection and schema, then retry.";
@@ -65,12 +122,15 @@ function dateBounds(
 
 /** Filter conditions for the query log and tool call tables. */
 function activityConditions(filters: ActivityFilters) {
-  const { databaseId, status, tool, source } = filters;
+  const { databaseId, status, tool, source, privacy, client } = filters;
   const queryConditions = [
+    ...(privacy === "protected" ? [dataProtected] : []),
+    ...(privacy === "rejected" ? [policyRejected] : []),
     ...(databaseId ? [eq(queryLogs.databaseConnectionId, databaseId)] : []),
     ...(status ? [eq(queryLogs.status, status)] : []),
     ...(tool ? [sql`coalesce(${queryLogs.toolName}, 'execute_read_query') = ${tool}`] : []),
     ...(source ? [eq(queryLogs.source, source)] : []),
+    ...(client ? [eq(queryLogs.clientName, client)] : []),
     ...dateBounds(queryLogs.createdAt, filters),
   ];
   const toolConditions = [
@@ -82,6 +142,9 @@ function activityConditions(filters: ActivityFilters) {
         : []),
     ...(tool ? [eq(toolCalls.tool, tool)] : []),
     ...(source === "app" ? [sql`0 = 1`] : []),
+    ...(client ? [eq(toolCalls.clientName, client)] : []),
+    // Tool calls carry no privacy summary, so a privacy filter matches only queries.
+    ...(privacy ? [sql`0 = 1`] : []),
     ...dateBounds(toolCalls.createdAt, filters),
   ];
   return { queryConditions, toolConditions };
@@ -105,6 +168,10 @@ async function loadActivity(filters: ActivityFilters, limit: number, offset: num
       rows: queryLogs.rowCount,
       error: queryLogs.error,
       args: sql<string | null>`null`,
+      privacyMode: queryLogs.privacyMode,
+      privacySummary: queryLogs.privacySummary,
+      clientName: queryLogs.clientName,
+      clientVersion: queryLogs.clientVersion,
     })
     .from(queryLogs)
     .leftJoin(databaseConnections, eq(queryLogs.databaseConnectionId, databaseConnections.id))
@@ -124,6 +191,10 @@ async function loadActivity(filters: ActivityFilters, limit: number, offset: num
       rows: sql<number | null>`null`,
       error: sql<string | null>`null`,
       args: toolCalls.args,
+      privacyMode: sql<string | null>`null`,
+      privacySummary: sql<string | null>`null`,
+      clientName: toolCalls.clientName,
+      clientVersion: toolCalls.clientVersion,
     })
     .from(toolCalls)
     .leftJoin(databaseConnections, eq(toolCalls.databaseConnectionId, databaseConnections.id))
@@ -146,13 +217,42 @@ async function loadActivity(filters: ActivityFilters, limit: number, offset: num
   const items = [...queryRows, ...toolRows]
     .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
     .slice(offset, offset + limit)
-    .map((item) => ({
-      ...item,
-      createdAt: item.createdAt.toISOString(),
-      args: sanitizeToolArgs(item.args),
-      hint: errorHint(item.error, item.status),
-    }));
+    .map((item) => {
+      const privacy = parsePrivacySummary(item.privacySummary);
+      return {
+        id: item.id,
+        source: item.source,
+        /** AI client that made the request, as it named itself. Null for app activity and old logs. */
+        client: describeMcpClient(item.clientName, item.clientVersion),
+        kind: item.kind,
+        tool: item.tool,
+        databaseConnectionId: item.databaseConnectionId,
+        databaseName: item.databaseName,
+        status: item.status,
+        createdAt: item.createdAt.toISOString(),
+        durationMs: item.durationMs,
+        rows: item.rows,
+        error: item.error,
+        args: sanitizeToolArgs(item.args),
+        privacyMode: item.privacyMode,
+        privacy,
+        hint: errorHint(item.error, item.status, privacy?.rejected === true),
+      };
+    });
   return { items, total: (queryCount[0]?.total ?? 0) + (toolCount[0]?.total ?? 0) };
+}
+
+/** AI clients that appear in the activity log, for the client filter. */
+async function loadClients() {
+  const rows = await db.all<{ name: string; version: string | null; lastSeen: number }>(sql`
+    SELECT name, version, max(created_at) AS lastSeen FROM (
+      SELECT ${queryLogs.clientName} AS name, ${queryLogs.clientVersion} AS version, ${queryLogs.createdAt} AS created_at
+        FROM ${queryLogs} WHERE ${queryLogs.clientName} IS NOT NULL
+      UNION ALL
+      SELECT ${toolCalls.clientName}, ${toolCalls.clientVersion}, ${toolCalls.createdAt}
+        FROM ${toolCalls} WHERE ${toolCalls.clientName} IS NOT NULL
+    ) GROUP BY name ORDER BY lastSeen DESC LIMIT 100`);
+  return rows.flatMap((row) => describeMcpClient(row.name, row.version) ?? []);
 }
 
 export const activityRoutes = new Hono()
@@ -160,6 +260,7 @@ export const activityRoutes = new Hono()
     const { limit, offset, ...filters } = c.req.valid("query");
     return c.json(await loadActivity(filters, limit, offset));
   })
+  .get("/clients", async (c) => c.json({ clients: await loadClients() }))
   // Export the filtered activity. Query text is never selected, so exported rows contain no SQL.
   .get("/export", zValidator("query", activityExportSchema), async (c) => {
     const { format, ...filters } = c.req.valid("query");
@@ -180,5 +281,13 @@ export const activityRoutes = new Hono()
     c.header("Content-Type", "text/csv; charset=utf-8");
     c.header("Content-Disposition", `attachment; filename="db-mcp-activity-${stamp}.csv"`);
     c.header("X-Truncated", String(truncated));
-    return c.body(toCsv(items as unknown as Record<string, unknown>[], EXPORT_COLUMNS));
+    // One readable cell for the client, e.g. "Cursor 1.0.0".
+    const rows: Record<string, unknown>[] = items.map((item) =>
+      Object.assign({}, item, {
+        client: item.client
+          ? [item.client.label, item.client.version].filter(Boolean).join(" ")
+          : null,
+      }),
+    );
+    return c.body(toCsv(rows, EXPORT_COLUMNS));
   });

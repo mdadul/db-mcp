@@ -594,11 +594,12 @@ where
     F: FnOnce(&ai_clients::Env<'_>, &str) -> Result<T, String> + Send + 'static,
 {
     let mcp_url = format!("http://127.0.0.1:{}/mcp", settings.get().port);
-    let (home, config_dir) = ai_clients::env_paths(&app)?;
+    let (home, config_dir, xdg_config_dir) = ai_clients::env_paths(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let env = ai_clients::Env {
             home: &home,
             config_dir: &config_dir,
+            xdg_config_dir: &xdg_config_dir,
         };
         op(&env, &mcp_url)
     })
@@ -619,12 +620,13 @@ pub async fn list_ai_clients(
 
 #[tauri::command]
 pub async fn reveal_ai_client_config(id: String, app: AppHandle) -> Result<(), String> {
-    let (home, config_dir) = ai_clients::env_paths(&app)?;
+    let (home, config_dir, xdg_config_dir) = ai_clients::env_paths(&app)?;
     let client_id = id.clone();
     let path = tauri::async_runtime::spawn_blocking(move || {
         let env = ai_clients::Env {
             home: &home,
             config_dir: &config_dir,
+            xdg_config_dir: &xdg_config_dir,
         };
         ai_clients::config_path(&env, &client_id)
     })

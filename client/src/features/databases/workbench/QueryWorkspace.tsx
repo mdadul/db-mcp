@@ -1,6 +1,6 @@
 import { EditorView } from "@codemirror/view";
 import { ChevronDown, Code2, Save, Trash2, WandSparkles } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/input";
@@ -43,11 +43,14 @@ export function QueryWorkspace({
   const [historyFilter, setHistoryFilter] = useState("");
   const [savedOpen, setSavedOpen] = useState(false);
   const [saveName, setSaveName] = useState<string | null>(null);
+  const limitInputId = useId();
   useEffect(() => {
     let mounted = true;
-    void (mongodb ? loadJsonLanguage() : loadSqlLanguage(schema)).then((extension) => {
+    const load = async () => {
+      const extension = await (mongodb ? loadJsonLanguage() : loadSqlLanguage(schema));
       if (mounted) setLanguage(extension);
-    });
+    };
+    void load();
     return () => {
       mounted = false;
     };
@@ -71,9 +74,13 @@ export function QueryWorkspace({
             : "SQL · writes are blocked"}
         </span>
         <span className="flex-1" />
-        <label className="flex items-center gap-1 text-ui-xs text-muted-foreground">
+        <label
+          htmlFor={limitInputId}
+          className="flex items-center gap-1 text-ui-xs text-muted-foreground"
+        >
           Limit
           <Input
+            id={limitInputId}
             type="number"
             min={1}
             max={1000}
@@ -114,13 +121,14 @@ export function QueryWorkspace({
                 className="min-h-0 flex-1 overflow-auto p-1"
               >
                 {visibleHistory.length ? (
-                  visibleHistory.map((item, index) => (
+                  // History is de-duplicated when a query runs, so each entry is unique.
+                  visibleHistory.map((item) => (
                     <button
-                      key={`${index}-${item}`}
+                      key={item}
                       role="option"
                       aria-selected={false}
                       className="block w-full truncate rounded px-2 py-1.5 text-left text-code hover:bg-muted"
-                      onClick={() => editor.useHistoryItem(item)}
+                      onClick={() => editor.applyHistoryItem(item)}
                     >
                       {item}
                     </button>
@@ -250,6 +258,7 @@ export function QueryWorkspace({
           }}
         >
           <Input
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- the user just pressed Save to open this name field, so it takes focus
             autoFocus
             value={saveName}
             onChange={(event) => setSaveName(event.target.value)}
@@ -293,9 +302,7 @@ export function QueryWorkspace({
               }),
             ]}
             onChange={editor.setQueryText}
-            onCreateEditor={(view) => {
-              editor.editorRef.current = { view };
-            }}
+            onCreateEditor={editor.attachEditor}
             basicSetup={{ lineNumbers: true, foldGutter: true, highlightActiveLine: true }}
             theme={document.documentElement.classList.contains("dark") ? "dark" : "light"}
             className="font-mono"

@@ -1,62 +1,92 @@
 ---
 import Icon from "./Icon.astro";
-import { REPO, RELEASES } from "../data/site";
+import { REPO } from "../data/site";
+import { assetHref } from "../data/downloads";
+import { getBuildRelease } from "../data/latestRelease";
+
+const release = await getBuildRelease();
+// Direct links per platform. The download script swaps these for the live release on load.
+const platformLinks = [
+  { id: "mac-arm", label: "Apple silicon", icon: "apple" },
+  { id: "mac-intel", label: "Intel Mac", icon: "apple" },
+  { id: "win-exe", label: "Windows", icon: "windows" },
+  { id: "linux-appimage", label: "Linux", icon: "linux" },
+] as const;
 ---
 
 <section class="hero" id="top">
-  <div class="bg-grid" aria-hidden="true"></div>
-  <div class="bg-glow" aria-hidden="true"></div>
-
-  <div class="container hero-inner">
-    <a class="pill" href={REPO} target="_blank" rel="noopener">
-      <span class="pill-tag">Open source</span>
-      <span>Free for macOS, Windows &amp; Linux</span>
+  <div class="container">
+    <a class="dateline reveal" href="/whats-new/">
+      <span class="tag" data-release-version-text>
+        {release.version ?? "Open source"}
+      </span>
+      <span>Free for macOS, Windows &amp; Linux. Read the release notes</span>
       <Icon name="arrow" size={14} />
     </a>
 
-    <h1>
-      Give your AI agent
-      <br />
-      <span class="grad-text">read-only</span> access to your databases
-    </h1>
+    <div class="hero-top">
+      <h1 class="reveal">
+        Give your AI agent <span class="grad-text">read-only</span> access to your databases.
+      </h1>
+      <div class="lead-col reveal">
+        <p class="lead">
+          DB MCP keeps your connections encrypted on your machine and serves them to Claude, Cursor,
+          VS Code and any MCP client over <span class="mono">localhost</span>. Your agent sees the
+          schema and runs safe queries. It can’t write a thing.
+        </p>
+      </div>
+    </div>
 
-    <p class="lead">
-      DB MCP keeps your connections encrypted on your machine and serves them to Claude, Cursor, VS
-      Code and any MCP client over <span class="mono">localhost</span>. Your agent sees the schema
-      and runs safe queries. It can't write a thing.
-    </p>
+    <div class="hero-actions reveal">
+      <div class="cta">
+        <a class="btn btn-primary btn-lg" href="#download" data-download>
+          <Icon name="download" />
+          <span data-download-label>Download for free</span>
+        </a>
+        <a class="btn btn-ghost btn-lg" href={REPO} target="_blank" rel="noopener">
+          <Icon name="github" />
+          <span>View on GitHub</span>
+        </a>
+      </div>
+      <ul class="meta">
+        <li>
+          <Icon name="check" size={14} /> No account
+        </li>
+        <li>
+          <Icon name="check" size={14} /> No cloud
+        </li>
+        <li>
+          <Icon name="check" size={14} /> No telemetry
+        </li>
+      </ul>
+    </div>
 
-    <div class="cta">
-      <a class="btn btn-primary" href={RELEASES} data-download>
-        <Icon name="download" />
-        <span data-download-label>Download for free</span>
-      </a>
-      <a class="btn btn-ghost" href={REPO} target="_blank" rel="noopener">
-        <Icon name="github" />
-        <span>View on GitHub</span>
+    <div class="platforms-row reveal">
+      <span class="platform-label">Or choose your platform</span>
+      <ul class="platforms" aria-label="Direct downloads by platform">
+        {platformLinks.map((p) => (
+          <li>
+            <a class="chip" href={assetHref(release, p.id)} data-asset={p.id}>
+              <Icon name={p.icon} size={15} />
+              {p.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <span class="detail" data-download-detail hidden></span>
+      <a class="all-link" href="#download">
+        All installers and formats
       </a>
     </div>
-    <p class="meta">
-      <span>
-        <Icon name="check" size={15} /> No account
-      </span>
-      <span>
-        <Icon name="check" size={15} /> No cloud
-      </span>
-      <span>
-        <Icon name="check" size={15} /> No telemetry
-      </span>
-    </p>
 
-    <!-- Product mockup: an agent session using DB MCP tools -->
-    <div class="stage">
+    <figure class="figure reveal">
       <div
         class="window"
         role="img"
         aria-label="An AI agent answering a question by calling DB MCP tools"
       >
         <div class="titlebar">
-          <span class="dots">
+          <span class="dots" aria-hidden="true">
             <i></i>
             <i></i>
             <i></i>
@@ -74,23 +104,20 @@ import { REPO, RELEASES } from "../data/site";
 
           <div class="line l2 call">
             <span class="dot ok"></span>
-            <b>db-mcp</b> · list_databases
+            <b>db-mcp</b> · list_databases{" "}
             <span class="res">2 databases: prod_replica, analytics</span>
           </div>
 
           <div class="line l3 call">
             <span class="dot ok"></span>
-            <b>db-mcp</b> · get_database_schema
-            <span class="arg">filter: "customer"</span>
+            <b>db-mcp</b> · get_database_schema <span class="arg">filter: "customer"</span>
             <span class="res">customers, customer_plans, customer_events</span>
           </div>
 
           <div class="line l4 call">
             <span class="dot ok"></span>
             <b>db-mcp</b> · execute_read_query
-            <pre class="sql"><span class="k">SELECT</span> c.name, p.plan, c.churned_at
-<span class="k">FROM</span> customers c <span class="k">JOIN</span> customer_plans p <span class="k">ON</span> p.customer_id = c.id
-<span class="k">WHERE</span> c.churned_at &gt;= <span class="s">'2026-10-01'</span> <span class="k">LIMIT</span> <span class="n">100</span></pre>
+            <pre class="sql"><span class="k">SELECT</span> c.name, p.plan, c.churned_at <span class="k">FROM</span> customers c <span class="k">JOIN</span> customer_plans p <span class="k">ON</span> p.customer_id = c.id <span class="k">WHERE</span> c.churned_at &gt;= <span class="s">'2026-10-01'</span> <span class="k">LIMIT</span> <span class="n">100</span></pre>
             <span class="res ok-text">✓ 14 rows · 38 ms · read-only</span>
           </div>
 
@@ -100,128 +127,104 @@ import { REPO, RELEASES } from "../data/site";
           </p>
         </div>
       </div>
-
-      <div class="float blocked" aria-hidden="true">
-        <span class="fi">
-          <Icon name="ban" size={16} />
-        </span>
-        <div>
-          <b>Write blocked</b>
-          <span class="mono">DELETE FROM users …</span>
-        </div>
-      </div>
-      <div class="float local" aria-hidden="true">
-        <span class="fi">
-          <Icon name="lock" size={16} />
-        </span>
-        <div>
-          <b>127.0.0.1:4080</b>
-          <span>Never leaves your machine</span>
-        </div>
-      </div>
-    </div>
+      <figcaption>
+        <span class="fig-no">Fig. 1</span>
+        An agent answers from a live database, through four read-only tools. Writes are refused
+        before they reach it.
+      </figcaption>
+    </figure>
   </div>
 </section>
 
 <style>
   .hero {
-    position: relative;
-    padding: 72px 0 96px;
-    overflow: hidden;
-    margin-top: -68px;
-    padding-top: 140px;
+    padding: 88px 0 96px;
   }
-  .bg-grid {
-    position: absolute;
-    inset: 0;
-    background-image:
-      linear-gradient(var(--line) 1px, transparent 1px),
-      linear-gradient(90deg, var(--line) 1px, transparent 1px);
-    background-size: 56px 56px;
-    mask-image: radial-gradient(ellipse 70% 55% at 50% 20%, #000 30%, transparent 75%);
-    -webkit-mask-image: radial-gradient(ellipse 70% 55% at 50% 20%, #000 30%, transparent 75%);
-    opacity: 0.55;
-  }
-  .bg-glow {
-    position: absolute;
-    left: 50%;
-    top: -180px;
-    width: 1100px;
-    height: 700px;
-    transform: translateX(-50%);
-    background: radial-gradient(
-      closest-side,
-      rgba(34, 211, 238, 0.22),
-      rgba(37, 99, 235, 0.12) 55%,
-      transparent
-    );
-    filter: blur(20px);
-    pointer-events: none;
-  }
-  .hero-inner {
-    position: relative;
-    text-align: center;
-  }
-  .pill {
+  .dateline {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-    padding: 5px 12px 5px 5px;
-    border: 1px solid var(--line-strong);
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.03);
-    font-size: 13px;
+    gap: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line-strong);
+    font-size: 14px;
     color: var(--fg-2);
-    transition:
-      border-color 0.15s ease,
-      color 0.15s ease;
+    transition: color 0.15s ease;
   }
-  .pill:hover {
-    border-color: rgba(34, 211, 238, 0.5);
+  .dateline:hover {
     color: var(--fg);
   }
-  .pill-tag {
-    padding: 3px 10px;
-    border-radius: 999px;
-    background: rgba(34, 211, 238, 0.12);
-    color: var(--cyan);
-    font-weight: 600;
+  .tag {
+    flex: none;
+    white-space: nowrap;
+    font: 500 11px/1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .dateline :global(svg) {
+    color: var(--mut);
+  }
+
+  /* Headline and lead share the first row; the lead sits on the headline's baseline. */
+  .hero-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    gap: 56px;
+    align-items: end;
+    margin-top: 32px;
+  }
+  h1 .grad-text {
     white-space: nowrap;
   }
   h1 {
-    margin: 28px auto 22px;
-    max-width: 920px;
-    font-size: clamp(40px, 7vw, 76px);
-    line-height: 1.02;
-    letter-spacing: -0.045em;
-    font-weight: 750;
+    margin: 0;
+    font-size: clamp(44px, 6vw, 88px);
+    line-height: 0.95;
+    letter-spacing: -0.03em;
   }
   .lead {
-    max-width: 660px;
-    margin: 0 auto 36px;
-    font-size: clamp(17px, 2vw, 19px);
+    max-width: 38ch;
+    font-size: 17px;
+    line-height: 1.6;
     color: var(--fg-2);
   }
   .lead .mono {
     font-size: 0.9em;
     color: var(--fg);
   }
+
+  /* One ruled row: the actions on the left, the trust checks on the right. */
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px 32px;
+    margin-top: 44px;
+    padding-top: 28px;
+    border-top: 1px solid var(--line);
+  }
   .cta {
     display: flex;
-    gap: 12px;
-    justify-content: center;
     flex-wrap: wrap;
+    gap: 10px;
+  }
+  .cta .btn-lg {
+    height: 48px;
+    padding: 0 20px;
+    font-size: 15px;
   }
   .meta {
     display: flex;
-    gap: 20px;
-    justify-content: center;
     flex-wrap: wrap;
-    margin: 22px 0 0;
-    color: var(--mut);
+    gap: 8px 20px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
     font-size: 14px;
+    color: var(--mut);
   }
-  .meta span {
+  .meta li {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -230,50 +233,87 @@ import { REPO, RELEASES } from "../data/site";
     color: var(--green);
   }
 
-  /* ---- Mockup ---- */
-  .stage {
-    position: relative;
-    max-width: 880px;
-    margin: 72px auto 0;
+  /* Platform links: one row, with the installer list at the end. */
+  .platforms-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+    margin-top: 18px;
   }
-  .stage::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    border-radius: 17px;
-    padding: 1px;
-    background: linear-gradient(
-      180deg,
-      rgba(103, 232, 249, 0.5),
-      rgba(37, 99, 235, 0.15) 40%,
-      transparent 85%
-    );
-    -webkit-mask:
-      linear-gradient(#000 0 0) content-box,
-      linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-    pointer-events: none;
-    z-index: 2;
+  .platform-label {
+    margin-right: 4px;
+    font: 500 11px/1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--mut);
+  }
+  .platforms {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    font-size: 14px;
+    color: var(--fg-2);
+    transition:
+      color 0.15s ease,
+      border-color 0.15s ease,
+      background-color 0.15s ease;
+  }
+  .chip:hover {
+    border-color: var(--accent);
+    color: var(--fg);
+    background: color-mix(in oklab, var(--accent) 8%, transparent);
+  }
+  .chip :global(svg) {
+    color: var(--mut);
+  }
+  .detail {
+    font-size: 13px;
+    color: var(--mut);
+  }
+  .all-link {
+    font-size: 14px;
+    color: var(--fg-2);
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 4px;
+  }
+  .all-link:hover {
+    color: var(--accent);
+    text-decoration-color: currentColor;
+  }
+
+  /* ---- Figure ---- */
+  .figure {
+    margin: 80px 0 0;
   }
   .window {
-    position: relative;
-    text-align: left;
-    border-radius: 16px;
-    background: linear-gradient(180deg, #0e1424, #0a0e19);
-    border: 1px solid var(--line);
-    box-shadow:
-      0 40px 120px -30px rgba(34, 211, 238, 0.25),
-      0 30px 60px -30px rgba(0, 0, 0, 0.8);
     overflow: hidden;
+    border: 1px solid #2a2823;
+    border-radius: 10px;
+    background: #15140f;
+    box-shadow: 0 40px 90px -40px rgba(20, 19, 15, 0.55);
+    text-align: left;
+    color: var(--fg-2);
   }
   .titlebar {
     display: flex;
     align-items: center;
     gap: 14px;
-    height: 44px;
+    height: 42px;
     padding: 0 16px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     background: rgba(255, 255, 255, 0.02);
     font-size: 13px;
     color: var(--mut);
@@ -286,16 +326,7 @@ import { REPO, RELEASES } from "../data/site";
     width: 11px;
     height: 11px;
     border-radius: 50%;
-    background: #2a3146;
-  }
-  .dots i:nth-child(1) {
-    background: #ff5f57;
-  }
-  .dots i:nth-child(2) {
-    background: #febc2e;
-  }
-  .dots i:nth-child(3) {
-    background: #28c840;
+    background: #3a382f;
   }
   .wtitle {
     flex: 1;
@@ -316,24 +347,23 @@ import { REPO, RELEASES } from "../data/site";
     height: 7px;
     border-radius: 50%;
     background: var(--green);
-    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.6);
     animation: pulse 2s infinite;
   }
   @keyframes pulse {
     70% {
-      box-shadow: 0 0 0 8px rgba(52, 211, 153, 0);
+      box-shadow: 0 0 0 8px rgba(110, 231, 163, 0);
     }
-    100% {
-      box-shadow: 0 0 0 0 rgba(52, 211, 153, 0);
+    0% {
+      box-shadow: 0 0 0 0 rgba(110, 231, 163, 0.6);
     }
   }
   .session {
-    padding: 24px 26px 28px;
-    font: 13.5px/1.7 var(--mono);
-    color: var(--fg-2);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
+    padding: 26px 28px 30px;
+    font: 13.5px/1.7 var(--mono);
+    color: var(--fg-2);
   }
   .line {
     margin: 0;
@@ -363,25 +393,25 @@ import { REPO, RELEASES } from "../data/site";
     }
   }
   .user {
-    color: var(--fg);
     font-family: var(--sans);
     font-size: 15px;
+    color: var(--fg);
   }
   .prompt {
-    color: var(--cyan);
-    font-family: var(--mono);
     margin-right: 6px;
+    font-family: var(--mono);
+    color: var(--accent);
   }
   .call b {
-    color: var(--fg);
     font-weight: 600;
+    color: var(--fg);
   }
   .dot {
     display: inline-block;
     width: 8px;
     height: 8px;
-    border-radius: 50%;
     margin-right: 10px;
+    border-radius: 50%;
     vertical-align: middle;
   }
   .dot.ok {
@@ -398,25 +428,25 @@ import { REPO, RELEASES } from "../data/site";
   }
   .res::before {
     content: "└ ";
-    color: #3a4460;
+    color: #4a4840;
   }
   .ok-text {
     color: var(--green);
   }
   .sql {
     margin: 8px 0 6px 18px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     padding: 12px 14px;
-    border-radius: 10px;
-    background: rgba(0, 0, 0, 0.35);
-    border: 1px solid var(--line);
-    color: #c8d3ea;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.3);
+    color: #d6d2c6;
     font: inherit;
     font-size: 12.5px;
-    white-space: pre;
-    overflow-x: auto;
   }
   .sql .k {
-    color: #7dd3fc;
+    color: #f6b89a;
   }
   .sql .s {
     color: #fcd34d;
@@ -425,132 +455,81 @@ import { REPO, RELEASES } from "../data/site";
     color: #c4b5fd;
   }
   .answer {
+    padding-top: 12px;
+    border-top: 1px dashed rgba(255, 255, 255, 0.12);
     font-family: var(--sans);
-    font-size: 15px;
+    font-size: 16px;
     color: var(--fg);
-    padding-top: 4px;
-    border-top: 1px dashed var(--line);
   }
   .answer b {
-    color: var(--cyan);
     font-weight: 600;
+    color: var(--accent);
+  }
+  figcaption {
+    display: flex;
+    gap: 14px;
+    margin-top: 16px;
+    max-width: 640px;
+    font-size: 14px;
+    color: var(--mut);
+  }
+  .fig-no {
+    flex: none;
+    font: 500 12px/1.9 var(--mono);
+    color: var(--accent);
   }
 
-  .float {
-    position: absolute;
-    z-index: 3;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 16px 12px 12px;
-    border-radius: 12px;
-    background: rgba(14, 19, 33, 0.85);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    border: 1px solid var(--line-strong);
-    box-shadow: 0 20px 50px -20px rgba(0, 0, 0, 0.9);
-    text-align: left;
-    font-size: 13px;
-    animation: bob 6s ease-in-out infinite;
-  }
-  .float b {
-    display: block;
-    color: var(--fg);
-  }
-  .float span:not(.fi) {
-    color: var(--mut);
-    font-size: 12px;
-  }
-  .fi {
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-  }
-  .blocked {
-    right: -48px;
-    top: 120px;
-  }
-  .blocked .fi {
-    background: rgba(248, 113, 113, 0.14);
-    color: var(--red);
-  }
-  .local {
-    left: -56px;
-    bottom: -26px;
-    animation-delay: -3s;
-  }
-  .local .fi {
-    background: rgba(34, 211, 238, 0.14);
-    color: var(--cyan);
-  }
-  @keyframes bob {
-    50% {
-      transform: translateY(-8px);
+  @media (max-width: 900px) {
+    .hero {
+      padding: 72px 0 84px;
     }
-  }
-  @media (max-width: 1040px) {
-    .float {
-      display: none;
+    .hero-top {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 28px;
+    }
+    .lead {
+      max-width: 52ch;
+    }
+    .figure {
+      margin-top: 64px;
     }
   }
   @media (max-width: 640px) {
     .hero {
-      margin-top: -100px;
-      padding-top: 148px;
-      padding-bottom: 72px;
+      padding: 52px 0 64px;
     }
-    .pill {
-      font-size: 12px;
-      max-width: 100%;
+    .hero-top {
+      margin-top: 24px;
     }
-    .pill > span:not(.pill-tag) {
-      white-space: nowrap;
+    .hero-actions {
+      margin-top: 32px;
     }
-    .pill :global(svg) {
-      display: none;
+    .cta {
+      width: 100%;
     }
-    .status {
-      display: none;
+    .cta .btn {
+      flex: 1 1 100%;
+      justify-content: center;
+    }
+    .platforms-row {
+      margin-top: 14px;
     }
     .session {
-      padding: 14px;
+      padding: 16px;
       font-size: 12px;
-    }
-    .stage {
-      margin-top: 48px;
     }
     .user,
     .answer {
       font-size: 14px;
     }
+    .status {
+      display: none;
+    }
   }
-  @media (max-width: 380px) {
-    h1 {
-      font-size: clamp(36px, 10vw, 40px);
-    }
-    .pill {
-      gap: 7px;
-    }
-    .pill-tag {
-      padding-right: 8px;
-      padding-left: 8px;
-    }
-    .pill {
-      gap: 7px;
-      padding-right: 9px;
-    }
-    .pill > span:not(.pill-tag) {
-      font-size: 11px;
-    }
-    .cta .btn {
-      width: 100%;
-      justify-content: center;
-    }
-    .meta {
-      gap: 12px;
-      font-size: 13px;
+  @media (prefers-reduced-motion: reduce) {
+    .line {
+      opacity: 1;
+      transform: none;
     }
   }
 </style>

@@ -95,6 +95,19 @@ export const themeSchema = z
 export type ThemeVariant = z.infer<typeof themeVariantSchema>;
 export type ThemeDefinition = z.infer<typeof themeSchema>;
 
+/**
+ * Returns the theme's variant for `mode`, falling back to whichever variant it has.
+ * `themeSchema` guarantees at least one variant, so the throw only fires for unvalidated input.
+ */
+export function pickThemeVariant(
+  theme: Pick<ThemeDefinition, "id" | "variants">,
+  mode: "light" | "dark",
+): ThemeVariant {
+  const variant = theme.variants[mode] ?? theme.variants.dark ?? theme.variants.light;
+  if (!variant) throw new Error(`Theme "${theme.id}" has no light or dark variant.`);
+  return variant;
+}
+
 export const themeSettingsSchema = z.object({
   themeId: z.string().default("default"),
   mode: z.enum(["system", "light", "dark"]).default("system"),

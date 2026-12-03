@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
+import { AiClientIcon } from "@/components/brand/AiClientIcon";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/input";
@@ -22,7 +23,9 @@ import { Switch } from "@/components/ui/Switch";
 import {
   exportActivity,
   getActivity,
+  getActivityClients,
   getDailyActivityStats,
+  type ActivityPrivacyFilter,
   type ActivitySource,
   type ActivityStatus,
 } from "@/features/activity/api/activityApi";
@@ -47,12 +50,20 @@ const SOURCE_OPTIONS = [
   { value: "app", label: "You" },
   { value: "all", label: "All" },
 ] as const;
+const PRIVACY_OPTIONS = [
+  { value: "all", label: "All queries" },
+  { value: "protected", label: "Data protected" },
+  { value: "rejected", label: "Rejected by policy" },
+] as const;
+type PrivacyFilter = (typeof PRIVACY_OPTIONS)[number]["value"];
 
 export function ActivityPage() {
   // Links from a connection ("AI activity") pass databaseId and source in the URL.
   const [searchParams] = useSearchParams();
   const [databaseId, setDatabaseId] = useState(() => searchParams.get("databaseId") ?? "all");
   const [status, setStatus] = useState("all");
+  const [client, setClient] = useState("all");
+  const [privacy, setPrivacy] = useState<PrivacyFilter>("all");
   const [tool, setTool] = useState("");
   const [search, setSearch] = useState("");
   const [source, setSource] = useState<(typeof SOURCE_OPTIONS)[number]["value"]>(
@@ -60,6 +71,7 @@ export function ActivityPage() {
       SOURCE_OPTIONS.find((option) => option.value === searchParams.get("source"))?.value ?? "all",
   );
   const [autoRefresh, setAutoRefresh] = useState(false);
+  const fieldId = useId();
   const [range, setRange] = useState<TimeRange>("all");
   const [offset, setOffset] = useState(0);
   const dailyStats = useQuery({
@@ -67,8 +79,9 @@ export function ActivityPage() {
     queryFn: () => getDailyActivityStats(source),
   });
   const databases = useQuery({ queryKey: ["databases"], queryFn: databaseApi.list });
+  const clients = useQuery({ queryKey: ["activity", "clients"], queryFn: getActivityClients });
   const activity = useQuery({
-    queryKey: ["activity", { databaseId, status, tool, source, range, offset }],
+    queryKey: ["activity", { databaseId, status, privacy, tool, source, client, range, offset }],
     queryFn: () =>
       getActivity({
         limit: PAGE_SIZE,
@@ -76,8 +89,10 @@ export function ActivityPage() {
         ...(rangeStart(range) ? { from: rangeStart(range) } : {}),
         ...(databaseId !== "all" ? { databaseId } : {}),
         ...(status !== "all" ? { status: status as ActivityStatus } : {}),
+        ...(privacy !== "all" ? { privacy: privacy as ActivityPrivacyFilter } : {}),
         ...(tool.trim() ? { tool: tool.trim() } : {}),
         ...(source !== "all" ? { source: source as ActivitySource } : {}),
+        ...(client !== "all" ? { client } : {}),
       }),
     refetchInterval: autoRefresh ? 10_000 : false,
   });
@@ -86,8 +101,10 @@ export function ActivityPage() {
       const { blob, truncated } = await exportActivity(format, {
         ...(databaseId !== "all" ? { databaseId } : {}),
         ...(status !== "all" ? { status: status as ActivityStatus } : {}),
+        ...(privacy !== "all" ? { privacy: privacy as ActivityPrivacyFilter } : {}),
         ...(tool.trim() ? { tool: tool.trim() } : {}),
         ...(source !== "all" ? { source: source as ActivitySource } : {}),
+        ...(client !== "all" ? { client } : {}),
         ...(rangeStart(range) ? { from: rangeStart(range) } : {}),
       });
       const url = URL.createObjectURL(blob);
@@ -178,7 +195,7 @@ export function ActivityPage() {
   const visibleItems = (activity.data?.items ?? []).filter(
     (item) =>
       !search.trim() ||
-      `${item.tool} ${item.databaseName ?? ""} ${item.status} ${item.source}`
+      `${item.tool} ${item.databaseName ?? ""} ${item.status} ${item.source} ${item.client?.label ?? ""} ${item.client?.name ?? ""}`
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
   );
@@ -189,8 +206,12 @@ export function ActivityPage() {
         title="Activity"
         description="Recent database activity from AI clients and you."
         actions={
-          <label className="flex items-center gap-2 text-ui-xs text-muted-foreground">
+          <label
+            htmlFor={`${fieldId}-auto-refresh`}
+            className="flex items-center gap-2 text-ui-xs text-muted-foreground"
+          >
             <Switch
+              id={`${fieldId}-auto-refresh`}
               checked={autoRefresh}
               onCheckedChange={setAutoRefresh}
               aria-label="Automatically refresh activity every 10 seconds"
@@ -250,10 +271,17 @@ export function ActivityPage() {
         aria-label="Activity filters"
         className="mb-3 flex flex-wrap items-end gap-2 rounded-md border border-border bg-card p-2.5"
       >
-        <label className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground">
+        <label
+          htmlFor={`${fieldId}-database`}
+          className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground"
+        >
           Database
           <Select value={databaseId} onValueChange={(value) => setDatabaseId(value ?? "all")}>
-            <SelectTrigger className="h-7 w-full" aria-label="Filter by database">
+            <SelectTrigger
+              id={`${fieldId}-database`}
+              className="h-7 w-full"
+              aria-label="Filter by database"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -268,10 +296,57 @@ export function ActivityPage() {
             </SelectContent>
           </Select>
         </label>
-        <label className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground">
+        <label
+          htmlFor={`${fieldId}-client`}
+          className="flex min-w-40 flex-col gap-1 text-ui-xs font-medium text-muted-foreground"
+        >
+          AI client
+          <Select
+            value={client}
+            onValueChange={(value) => {
+              setClient(value ?? "all");
+              setOffset(0);
+            }}
+          >
+            <SelectTrigger
+              id={`${fieldId}-client`}
+              className="h-7 w-full"
+              aria-label="Filter by AI client"
+            >
+              <SelectValue>
+                {(value: string) =>
+                  value === "all"
+                    ? "All AI clients"
+                    : (clients.data?.find((item) => item.name === value)?.label ?? value)
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="all">All AI clients</SelectItem>
+                {(clients.data ?? []).map((item) => (
+                  <SelectItem key={item.name} value={item.name}>
+                    <span className="inline-flex items-center gap-2">
+                      <AiClientIcon id={item.id} name={item.label} className="size-3.5" />
+                      {item.label}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </label>
+        <label
+          htmlFor={`${fieldId}-range`}
+          className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground"
+        >
           Time range
           <Select value={range} onValueChange={(value) => setRange((value ?? "all") as TimeRange)}>
-            <SelectTrigger className="h-7 w-full" aria-label="Filter by time range">
+            <SelectTrigger
+              id={`${fieldId}-range`}
+              className="h-7 w-full"
+              aria-label="Filter by time range"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -285,10 +360,17 @@ export function ActivityPage() {
             </SelectContent>
           </Select>
         </label>
-        <label className="flex min-w-32 flex-col gap-1 text-ui-xs font-medium text-muted-foreground">
+        <label
+          htmlFor={`${fieldId}-status`}
+          className="flex min-w-32 flex-col gap-1 text-ui-xs font-medium text-muted-foreground"
+        >
           Status
           <Select value={status} onValueChange={(value) => setStatus(value ?? "all")}>
-            <SelectTrigger className="h-7 w-full" aria-label="Filter by status">
+            <SelectTrigger
+              id={`${fieldId}-status`}
+              className="h-7 w-full"
+              aria-label="Filter by status"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -303,9 +385,47 @@ export function ActivityPage() {
             </SelectContent>
           </Select>
         </label>
-        <label className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground">
+        <label
+          htmlFor={`${fieldId}-privacy`}
+          className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground"
+        >
+          Privacy
+          <Select
+            value={privacy}
+            onValueChange={(value) => {
+              setPrivacy((value ?? "all") as PrivacyFilter);
+              setOffset(0);
+            }}
+          >
+            <SelectTrigger
+              id={`${fieldId}-privacy`}
+              className="h-7 w-full"
+              aria-label="Filter by privacy outcome"
+            >
+              <SelectValue>
+                {(value: PrivacyFilter) =>
+                  PRIVACY_OPTIONS.find((option) => option.value === value)?.label ?? value
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {PRIVACY_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </label>
+        <label
+          htmlFor={`${fieldId}-tool`}
+          className="flex min-w-36 flex-col gap-1 text-ui-xs font-medium text-muted-foreground"
+        >
           Tool
           <Input
+            id={`${fieldId}-tool`}
             value={tool}
             placeholder="Filter by tool"
             aria-label="Filter by tool name"
@@ -313,9 +433,13 @@ export function ActivityPage() {
             onChange={(event) => setTool(event.target.value)}
           />
         </label>
-        <label className="flex min-w-44 flex-1 flex-col gap-1 text-ui-xs font-medium text-muted-foreground">
+        <label
+          htmlFor={`${fieldId}-search`}
+          className="flex min-w-44 flex-1 flex-col gap-1 text-ui-xs font-medium text-muted-foreground"
+        >
           Search
           <Input
+            id={`${fieldId}-search`}
             value={search}
             placeholder="Tool, database or status"
             aria-label="Search activity"
@@ -345,13 +469,21 @@ export function ActivityPage() {
             JSON
           </Button>
         </div>
-        {(databaseId !== "all" || status !== "all" || tool || search || source !== "all") && (
+        {(databaseId !== "all" ||
+          status !== "all" ||
+          client !== "all" ||
+          privacy !== "all" ||
+          tool ||
+          search ||
+          source !== "all") && (
           <Button
             size="sm"
             variant="ghost"
             onClick={() => {
               setDatabaseId("all");
               setStatus("all");
+              setClient("all");
+              setPrivacy("all");
               setTool("");
               setSearch("");
               setSource("all");

@@ -1,0 +1,198 @@
+---
+import Article from "../layouts/Article.astro";
+import { REPO } from "../data/site";
+
+const faqs = [
+  {
+    q: "Is a read-only mode enough to keep data safe?",
+    a: "It is a useful guardrail, but it is not a permission boundary. Enforce read-only access in the database itself with a user that only has SELECT privileges, then let the tool add its own checks on top.",
+  },
+  {
+    q: "Can one MCP server connect to several databases?",
+    a: "Many can. Command-line servers and config-driven toolkits usually take several connections through a configuration file. DB MCP lets you add as many connections as you need, each with an environment label such as dev, test, staging or prod.",
+  },
+  {
+    q: "Do these tools work with Claude and Cursor?",
+    a: "Most MCP database tools work with any client that speaks MCP, including Claude Code, Claude Desktop, Cursor and VS Code. Check each tool's setup notes for the client you use. DB MCP writes the client configuration for you.",
+  },
+  {
+    q: "Are older example MCP database servers safe for production?",
+    a: "Usually not. Example servers are often archived or unmaintained, and their documentation may say they are not production-ready. Use a maintained tool, and read its security notes before you connect it to real data.",
+  },
+];
+
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqs.map((f) => ({
+    "@type": "Question",
+    name: f.q,
+    acceptedAnswer: { "@type": "Answer", text: f.a },
+  })),
+};
+---
+
+<Article
+  title="Best MCP Tools for Databases (2026): How to Choose"
+  description="Compare the best MCP tools for databases: desktop apps, CLI servers and config-based toolkits, with read-only guardrails and multiple connections."
+  kicker="Guide"
+  heading="Best MCP tools for databases"
+  updated="2026-12-03"
+>
+  <Fragment slot="head">
+    <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
+  </Fragment>
+
+  <p>
+    An MCP database tool is a server that lets an AI client such as Claude, Cursor or VS Code list
+    your tables and run queries. The tool you choose decides what the agent can see, what it can
+    change, and where your database credentials are stored.
+  </p>
+  <p>
+    This guide compares the kinds of tool developers ask about most. We make DB MCP, so it is one of
+    the rows below. The comparison describes how each kind of tool is usually built. Check the
+    documentation of any specific tool before you rely on it.
+  </p>
+
+  <h2>What to check before you connect an agent</h2>
+  <ul>
+    <li>
+      <strong>Read-only access.</strong> The database user is the real boundary. A read-only mode in
+      the tool helps, but it is a guardrail rather than a permission boundary. Use a
+      least-privilege, read-only database user.
+    </li>
+    <li>
+      <strong>Credentials.</strong> Find out where the password or connection string is stored, and
+      whether it is encrypted.
+    </li>
+    <li>
+      <strong>Multiple connections.</strong> Can one server reach dev, test, staging and prod, with
+      each connection clearly labelled?
+    </li>
+    <li>
+      <strong>Sensitive data.</strong> Can the tool hide or mask personal data before the model sees
+      it?
+    </li>
+    <li>
+      <strong>Setup effort.</strong> A desktop app, one command, or a configuration file you have to
+      maintain.
+    </li>
+  </ul>
+
+  <h2>The main options</h2>
+  <p>
+    Four options come up most often. They solve different problems, so the right one depends on who
+    uses it.
+  </p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Kind of tool</th>
+          <th scope="col">Best for</th>
+          <th scope="col">Setup</th>
+          <th scope="col">Databases</th>
+          <th scope="col">Multiple connections</th>
+          <th scope="col">Read-only and privacy</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>DB MCP (desktop app)</td>
+          <td>
+            Developers who want a visual app, credentials in the OS keychain and masking of personal
+            data
+          </td>
+          <td>Install the app, add connections, then use the one-click client setup</td>
+          <td>PostgreSQL, MySQL, SQLite, Amazon Redshift, MongoDB</td>
+          <td>Yes. Each connection has an environment label</td>
+          <td>Write statements are rejected. A privacy policy masks or blocks sensitive columns</td>
+        </tr>
+        <tr>
+          <td>Command-line MCP servers</td>
+          <td>Developers who work in a terminal, or who run a shared server in a container</td>
+          <td>Run a package or container with a connection string or a configuration file</td>
+          <td>Usually PostgreSQL, MySQL and SQLite, varying by server</td>
+          <td>Often yes, through a configuration file</td>
+          <td>
+            Read-only mode is usually a setting. Masking is less common, so check the documentation
+          </td>
+        </tr>
+        <tr>
+          <td>Config-driven toolkits</td>
+          <td>
+            Teams that want reviewed, purpose-built tools, such as "find a customer by email",
+            rather than generic SQL
+          </td>
+          <td>A binary or container, plus a file that describes data sources and tools</td>
+          <td>Many, including cloud-hosted databases</td>
+          <td>Yes. Each data source is listed in the file</td>
+          <td>Depends on the tools you write</td>
+        </tr>
+        <tr>
+          <td>Example or archived servers</td>
+          <td>Learning how MCP servers are built</td>
+          <td>Command line</td>
+          <td>Varies</td>
+          <td>Rarely a focus</td>
+          <td>Often archived or unmaintained. Treat as example code, not production software</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Which one should you pick?</h2>
+  <ul>
+    <li>
+      <strong>DB MCP</strong> if you want a desktop app with a visual interface, credentials in your
+      OS keychain, connections labelled by environment, and masking of personal data. There is no
+      configuration file to maintain.
+    </li>
+    <li>
+      <strong>A command-line server</strong> if you run tools from a terminal, in a container or on
+      a shared machine, and want a small set of tools in the agent's context.
+    </li>
+    <li>
+      <strong>A config-driven toolkit</strong> if you want purpose-built tools, such as "find a
+      customer by email", rather than generic SQL, or your data lives in cloud-hosted databases.
+    </li>
+    <li>
+      <strong>Not example or archived servers</strong> for work that touches real data.
+    </li>
+  </ul>
+
+  <p class="callout">
+    Whichever tool you use, connect with a read-only database user on every environment, and never
+    with a production admin account.
+  </p>
+
+  <h2>Set up any of these tools safely</h2>
+  <ul>
+    <li>Create a read-only role for each environment, and grant it SELECT only.</li>
+    <li>Hide tables that hold secrets, raw payment data or personal records from the agent.</li>
+    <li>Where you can, point production reads at a replica rather than the primary.</li>
+    <li>Check what your AI client keeps in its logs and sends back to the model.</li>
+  </ul>
+  <p>
+    If you work across environments, see{" "}
+    <a href="/multiple-database-connections/">
+      how to connect dev, test, staging and prod databases
+    </a>
+    . To try DB MCP, follow the <a href="/install/">installation guide</a>. The source is on{" "}
+    <a href={REPO} target="_blank" rel="noopener">
+      GitHub
+    </a>
+    .
+  </p>
+
+  <h2>Frequently asked questions</h2>
+  <div class="faq">
+    {faqs.map((f, i) => (
+      <details open={i === 0}>
+        <summary>{f.q}</summary>
+        <p>{f.a}</p>
+      </details>
+    ))}
+  </div>
+</Article>

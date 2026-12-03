@@ -1,5 +1,5 @@
 import type { EditorView } from "@codemirror/view";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { databaseApi } from "../api/databaseApi";
 import type { DatabaseConnection } from "../types";
@@ -42,7 +42,11 @@ export function useQueryEditor({
   activeId: string | undefined;
   updateTabQuery: (connectionId: string, tabId: string, query: string) => void;
 }) {
-  const [queryText, setQueryTextState] = useState("SELECT 1");
+  const queryTextKey = JSON.stringify([activeTab?.id, connection?.id, connection?.type]);
+  const runsKey = JSON.stringify([activeId, selectedId]);
+  const [queryText, setQueryTextState] = useState(() =>
+    activeTab?.kind === "query" ? (activeTab.query ?? defaultQuery(connection)) : "SELECT 1",
+  );
   const [queryLimit, setQueryLimit] = useState(100);
   const [runs, setRuns] = useState<QueryRun[]>([]);
   const [activeRunIndex, setActiveRunIndex] = useState(0);
@@ -51,18 +55,26 @@ export function useQueryEditor({
   const [history, setHistory] = useState<string[]>(() =>
     selectedId ? (readStoredHistory()[selectedId] ?? []) : [],
   );
-  const editorRef = useRef<{ view?: EditorView } | null>(null);
+  const [previous, setPrevious] = useState({ selectedId, queryTextKey, runsKey });
+  const editorView = useRef<EditorView | null>(null);
 
-  useEffect(() => {
-    if (selectedId) setHistory(readStoredHistory()[selectedId] ?? []);
-  }, [selectedId]);
-  useEffect(() => {
-    if (activeTab?.kind === "query") setQueryTextState(activeTab.query ?? defaultQuery(connection));
-  }, [activeTab?.id, connection?.id, connection?.type]);
-  useEffect(() => {
-    setRuns([]);
-    setActiveRunIndex(0);
-  }, [activeId, selectedId]);
+  // Reset derived state while rendering when the connection or tab changes, so the
+  // first paint after a switch already shows the new tab's text, history and results.
+  if (
+    previous.selectedId !== selectedId ||
+    previous.queryTextKey !== queryTextKey ||
+    previous.runsKey !== runsKey
+  ) {
+    setPrevious({ selectedId, queryTextKey, runsKey });
+    if (previous.selectedId !== selectedId && selectedId)
+      setHistory(readStoredHistory()[selectedId] ?? []);
+    if (previous.queryTextKey !== queryTextKey && activeTab?.kind === "query")
+      setQueryTextState(activeTab.query ?? defaultQuery(connection));
+    if (previous.runsKey !== runsKey) {
+      setRuns([]);
+      setActiveRunIndex(0);
+    }
+  }
 
   /** Edits the text and keeps it on the tab so it survives a reload. */
   const setQueryText = useCallback(
@@ -73,7 +85,12 @@ export function useQueryEditor({
     [activeId, selectedId, updateTabQuery],
   );
 
-  const useHistoryItem = useCallback(
+  /** Keeps the CodeMirror view so a run can read the selection and cursor. */
+  const attachEditor = useCallback((view: EditorView) => {
+    editorView.current = view;
+  }, []);
+
+  const applyHistoryItem = useCallback(
     (query: string) => {
       setQueryText(query);
       setHistoryOpen(false);
@@ -88,7 +105,7 @@ export function useQueryEditor({
   const runQuery = useCallback(
     async (scope: "current" | "all" = "current", explain = false) => {
       if (!selectedId || !queryText.trim() || running) return;
-      const view = editorRef.current?.view;
+      const view = editorView.current;
       const main = view?.state.selection.main;
       const selection =
         main && main.from !== main.to ? view?.state.doc.sliceString(main.from, main.to) : "";
@@ -103,17 +120,16 @@ export function useQueryEditor({
           statementAt(queryText, main?.head ?? queryText.length)?.text ?? queryText.trim(),
         ];
 
-      const executed =
-        explain && !isMongo ? statements.map((statement) => `EXPLAIN ${statement}`) : statements;
       setRunning(true);
       setActiveRunIndex(0);
       const collected: QueryRun[] = [];
       let nextHistory = history;
       try {
-        for (let index = 0; index < executed.length; index += 1) {
-          const original = statements[index]!;
-          const payload = isMongo ? mongoPayload(original, queryLimit) : executed[index]!;
+        for (const [index, original] of statements.entries()) {
+          const executed = explain && !isMongo ? `EXPLAIN ${original}` : original;
+          const payload = isMongo ? mongoPayload(original, queryLimit) : executed;
           try {
+            // oxlint-disable-next-line eslint/no-await-in-loop -- statements run one at a time, in the order the user wrote them
             const result = await databaseApi.executeQuery(selectedId, payload, queryLimit);
             collected.push({
               id: `run-${index}`,
@@ -164,10 +180,10 @@ export function useQueryEditor({
     historyOpen,
     setHistoryOpen,
     history,
-    useHistoryItem,
+    applyHistoryItem,
     runQuery,
     explainQuery: () => runQuery("current", true),
-    editorRef,
+    attachEditor,
   };
 }
 

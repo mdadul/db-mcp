@@ -34,9 +34,10 @@ export function useWorkbenchTabs(selectedId: string, connection: DatabaseConnect
     localStorage.setItem(ACTIVE_TAB_KEY, JSON.stringify(activeByConnection));
   }, [activeByConnection]);
 
-  // A connection with no tabs starts with one query tab.
-  useEffect(() => {
-    if (!connection || tabs.length) return;
+  // A connection with no tabs starts with one query tab. Seeding during render (instead of
+  // in an effect) means the first paint already shows the tab. The condition is false after
+  // the update, so this runs once per empty connection.
+  if (connection && !tabsByConnection[connection.id]?.length) {
     const first: WorkbenchTab = {
       id: `query-${connection.id}`,
       kind: "query",
@@ -45,7 +46,7 @@ export function useWorkbenchTabs(selectedId: string, connection: DatabaseConnect
     };
     setTabsByConnection((current) => ({ ...current, [connection.id]: [first] }));
     setActiveByConnection((current) => ({ ...current, [connection.id]: first.id }));
-  }, [connection, tabs.length]);
+  }
 
   const patchTabs = useCallback(
     (connectionId: string, update: (list: WorkbenchTab[]) => WorkbenchTab[]) => {
