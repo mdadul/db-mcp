@@ -630,7 +630,7 @@ export function ConnectionForm({ onSaved, stayOnSave = false }: ConnectionFormPr
               variant="link"
               size="sm"
               className="h-auto shrink-0 p-0"
-              onClick={() => navigate("/settings#ai-data-privacy")}
+              onClick={() => navigate("/settings?tab=privacy")}
             >
               Change in Settings
             </Button>

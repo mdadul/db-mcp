@@ -159,7 +159,7 @@ function ServerStateGate() {
             </Button>
           )}
           {state === "port_in_use" && (
-            <Button variant="outline" onClick={() => navigate("/settings")}>
+            <Button variant="outline" onClick={() => navigate("/settings?tab=server")}>
               <Server data-icon="inline-start" />
               Open Settings
             </Button>
