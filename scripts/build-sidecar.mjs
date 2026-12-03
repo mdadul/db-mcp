@@ -211,8 +211,7 @@ async function fetchNodeBinary(triple, nodeRelease) {
   await mkdir(extractedPath, { recursive: true });
 
   if (info.archiveExt === "zip") {
-    const archiveMember = join(archiveRoot, "node.exe").replaceAll("\\", "/");
-    tarExtract(archivePath, extractedPath, archiveMember);
+    extractZip(archivePath, extractedPath);
     await copyFile(join(extractedPath, archiveRoot, "node.exe"), outputPath);
   } else {
     tarExtract(archivePath, extractedPath, `${archiveRoot}/bin/node`);
@@ -299,6 +298,24 @@ async function download(url, destination) {
   if (!response.ok) throw new Error(`Download failed (${response.status}): ${url}`);
   const data = Buffer.from(await response.arrayBuffer());
   await writeFile(destination, data);
+}
+
+/**
+ * Windows archives are zip files. GNU tar (Git Bash on Windows runners) cannot read them, so use
+ * PowerShell's Expand-Archive. The whole archive is extracted; the caller picks node.exe from it.
+ */
+function extractZip(archive, destination) {
+  if (process.platform !== "win32") {
+    run("unzip", ["-q", "-o", archive, "-d", destination]);
+    return;
+  }
+  const quote = (value) => `'${value.replaceAll("'", "''")}'`;
+  run("powershell", [
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    `Expand-Archive -LiteralPath ${quote(archive)} -DestinationPath ${quote(destination)} -Force`,
+  ]);
 }
 
 /**
