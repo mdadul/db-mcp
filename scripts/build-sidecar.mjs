@@ -211,7 +211,6 @@ async function fetchNodeBinary(triple, nodeRelease) {
   await mkdir(extractedPath, { recursive: true });
 
   if (info.archiveExt === "zip") {
-    const archiveMember = join(archiveRoot, "node.exe").replaceAll("\\", "/");
     extractZip(archivePath, extractedPath);
     await copyFile(join(extractedPath, archiveRoot, "node.exe"), outputPath);
   } else {
