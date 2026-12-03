@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { db } from "../../../db/client.ts";
 import { sanitizeToolArgs } from "../../../db/logToolCall.ts";
 import { databaseConnections, queryLogs, toolCalls } from "../../../db/schema.ts";
+import { describeMcpClient } from "../../../mcp/clientCatalog.ts";
 import { PII_CATEGORIES, type PrivacyAuditSummary } from "../../../privacy/constants.ts";
 import { toCsv } from "./csv.ts";
 import { activityExportSchema, activityQuerySchema, type ActivityFilters } from "./schema.ts";
@@ -14,6 +15,7 @@ export const ACTIVITY_EXPORT_LIMIT = 10_000;
 const EXPORT_COLUMNS = [
   "createdAt",
   "source",
+  "client",
   "kind",
   "tool",
   "databaseName",
@@ -120,7 +122,7 @@ function dateBounds(
 
 /** Filter conditions for the query log and tool call tables. */
 function activityConditions(filters: ActivityFilters) {
-  const { databaseId, status, tool, source, privacy } = filters;
+  const { databaseId, status, tool, source, privacy, client } = filters;
   const queryConditions = [
     ...(privacy === "protected" ? [dataProtected] : []),
     ...(privacy === "rejected" ? [policyRejected] : []),
@@ -128,6 +130,7 @@ function activityConditions(filters: ActivityFilters) {
     ...(status ? [eq(queryLogs.status, status)] : []),
     ...(tool ? [sql`coalesce(${queryLogs.toolName}, 'execute_read_query') = ${tool}`] : []),
     ...(source ? [eq(queryLogs.source, source)] : []),
+    ...(client ? [eq(queryLogs.clientName, client)] : []),
     ...dateBounds(queryLogs.createdAt, filters),
   ];
   const toolConditions = [
@@ -139,6 +142,7 @@ function activityConditions(filters: ActivityFilters) {
         : []),
     ...(tool ? [eq(toolCalls.tool, tool)] : []),
     ...(source === "app" ? [sql`0 = 1`] : []),
+    ...(client ? [eq(toolCalls.clientName, client)] : []),
     // Tool calls carry no privacy summary, so a privacy filter matches only queries.
     ...(privacy ? [sql`0 = 1`] : []),
     ...dateBounds(toolCalls.createdAt, filters),
@@ -166,6 +170,8 @@ async function loadActivity(filters: ActivityFilters, limit: number, offset: num
       args: sql<string | null>`null`,
       privacyMode: queryLogs.privacyMode,
       privacySummary: queryLogs.privacySummary,
+      clientName: queryLogs.clientName,
+      clientVersion: queryLogs.clientVersion,
     })
     .from(queryLogs)
     .leftJoin(databaseConnections, eq(queryLogs.databaseConnectionId, databaseConnections.id))
@@ -187,6 +193,8 @@ async function loadActivity(filters: ActivityFilters, limit: number, offset: num
       args: toolCalls.args,
       privacyMode: sql<string | null>`null`,
       privacySummary: sql<string | null>`null`,
+      clientName: toolCalls.clientName,
+      clientVersion: toolCalls.clientVersion,
     })
     .from(toolCalls)
     .leftJoin(databaseConnections, eq(toolCalls.databaseConnectionId, databaseConnections.id))
@@ -214,6 +222,8 @@ async function loadActivity(filters: ActivityFilters, limit: number, offset: num
       return {
         id: item.id,
         source: item.source,
+        /** AI client that made the request, as it named itself. Null for app activity and old logs. */
+        client: describeMcpClient(item.clientName, item.clientVersion),
         kind: item.kind,
         tool: item.tool,
         databaseConnectionId: item.databaseConnectionId,
@@ -232,11 +242,25 @@ async function loadActivity(filters: ActivityFilters, limit: number, offset: num
   return { items, total: (queryCount[0]?.total ?? 0) + (toolCount[0]?.total ?? 0) };
 }
 
+/** AI clients that appear in the activity log, for the client filter. */
+async function loadClients() {
+  const rows = await db.all<{ name: string; version: string | null; lastSeen: number }>(sql`
+    SELECT name, version, max(created_at) AS lastSeen FROM (
+      SELECT ${queryLogs.clientName} AS name, ${queryLogs.clientVersion} AS version, ${queryLogs.createdAt} AS created_at
+        FROM ${queryLogs} WHERE ${queryLogs.clientName} IS NOT NULL
+      UNION ALL
+      SELECT ${toolCalls.clientName}, ${toolCalls.clientVersion}, ${toolCalls.createdAt}
+        FROM ${toolCalls} WHERE ${toolCalls.clientName} IS NOT NULL
+    ) GROUP BY name ORDER BY lastSeen DESC LIMIT 100`);
+  return rows.flatMap((row) => describeMcpClient(row.name, row.version) ?? []);
+}
+
 export const activityRoutes = new Hono()
   .get("/", zValidator("query", activityQuerySchema), async (c) => {
     const { limit, offset, ...filters } = c.req.valid("query");
     return c.json(await loadActivity(filters, limit, offset));
   })
+  .get("/clients", async (c) => c.json({ clients: await loadClients() }))
   // Export the filtered activity. Query text is never selected, so exported rows contain no SQL.
   .get("/export", zValidator("query", activityExportSchema), async (c) => {
     const { format, ...filters } = c.req.valid("query");
@@ -257,5 +281,13 @@ export const activityRoutes = new Hono()
     c.header("Content-Type", "text/csv; charset=utf-8");
     c.header("Content-Disposition", `attachment; filename="db-mcp-activity-${stamp}.csv"`);
     c.header("X-Truncated", String(truncated));
-    return c.body(toCsv(items as unknown as Record<string, unknown>[], EXPORT_COLUMNS));
+    // One readable cell for the client, e.g. "Cursor 1.0.0".
+    const rows: Record<string, unknown>[] = items.map((item) =>
+      Object.assign({}, item, {
+        client: item.client
+          ? [item.client.label, item.client.version].filter(Boolean).join(" ")
+          : null,
+      }),
+    );
+    return c.body(toCsv(rows, EXPORT_COLUMNS));
   });

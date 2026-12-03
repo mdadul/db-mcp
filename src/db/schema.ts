@@ -53,6 +53,9 @@ export const toolCalls = sqliteTable("tool_calls", {
   args: text("args"), // JSON-serialised, credential-redacted tool arguments
   databaseConnectionId: text("database_connection_id"),
   status: text("status").notNull().default("success"), // 'success' | 'error'
+  /** AI client name from the MCP initialize request (clientInfo.name). Self-reported. */
+  clientName: text("client_name"),
+  clientVersion: text("client_version"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(nowMs),
 });
 
@@ -75,5 +78,8 @@ export const queryLogs = sqliteTable("query_logs", {
   privacyMode: text("privacy_mode"),
   /** JSON PrivacyAuditSummary: column names, actions and counts. Never contains row values. */
   privacySummary: text("privacy_summary"),
+  /** AI client name from the MCP initialize request; null for app queries. Self-reported. */
+  clientName: text("client_name"),
+  clientVersion: text("client_version"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(nowMs),
 });

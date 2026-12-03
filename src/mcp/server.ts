@@ -4,6 +4,13 @@ import { z } from "zod";
 
 import { logToolCall } from "../db/logToolCall.ts";
 import { MAX_ROWS } from "../query/safety.ts";
+import {
+  clientFromInitialize,
+  clientFromUserAgent,
+  decodeSessionId,
+  encodeSessionId,
+  runWithMcpClient,
+} from "./clientIdentity.ts";
 import { executeReadQuery } from "./tools/executeReadQuery.ts";
 import { getDatabaseSchema } from "./tools/getDatabaseSchema.ts";
 import { getTableSchema } from "./tools/getTableSchema.ts";
@@ -118,6 +125,15 @@ function registerTools(server: McpServer) {
 // HTTP transport — stateless, one server+transport per request (no session map)
 // ---------------------------------------------------------------------------
 
+async function readJsonBody(req: Request): Promise<unknown> {
+  if (req.method !== "POST") return undefined;
+  try {
+    return (await req.clone().json()) as unknown;
+  } catch {
+    return undefined; // The transport reports the parse error.
+  }
+}
+
 export async function handleMcpRequest(req: Request): Promise<Response> {
   const transport = new WebStandardStreamableHTTPServerTransport({
     enableJsonResponse: true,
@@ -127,5 +143,24 @@ export async function handleMcpRequest(req: Request): Promise<Response> {
   const server = new McpServer({ name: "db-mcp", version: "1.0.0" });
   registerTools(server);
   await server.connect(transport);
-  return transport.handleRequest(req);
+
+  const body = await readJsonBody(req);
+  const initializing = clientFromInitialize(body);
+  const client =
+    initializing ??
+    decodeSessionId(req.headers.get("mcp-session-id")) ??
+    clientFromUserAgent(req.headers.get("user-agent"));
+  const response = await runWithMcpClient(client, () =>
+    transport.handleRequest(req, body === undefined ? undefined : { parsedBody: body }),
+  );
+  if (!initializing || !response.ok) return response;
+
+  // Hand the client a session id that names it, so its later requests can be attributed.
+  const headers = new Headers(response.headers);
+  headers.set("mcp-session-id", encodeSessionId(initializing));
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }

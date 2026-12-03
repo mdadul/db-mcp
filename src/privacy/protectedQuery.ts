@@ -4,6 +4,7 @@ import type { DbEngineType } from "../api/routes/databases/types.ts";
 import { db } from "../db/client.ts";
 import { sanitizeQuery, sanitizeToolArgs } from "../db/logToolCall.ts";
 import { databaseConnections, queryLogs } from "../db/schema.ts";
+import { currentMcpClient } from "../mcp/clientIdentity.ts";
 import { toJsonSafe } from "../query/jsonSafe.ts";
 import { assertReadOnly, injectLimit, MAX_ROWS } from "../query/safety.ts";
 import { getExecutor } from "../services/connPool.ts";
@@ -169,6 +170,12 @@ export async function runProtectedQuery(
   }
   const engine = row.type as DbEngineType;
   const policy = options.policy ?? (await getGlobalPolicy());
+  // Only AI client queries are attributed; the app's preview runs outside an MCP request.
+  const client = options.source === "mcp" ? currentMcpClient() : null;
+  const clientColumns = {
+    clientName: client?.name ?? null,
+    clientVersion: client?.version ?? null,
+  };
   const loggedQuery = (text: string) =>
     engine === "mongodb" ? (sanitizeToolArgs(text) ?? "") : sanitizeQuery(text);
 
@@ -183,6 +190,7 @@ export async function runProtectedQuery(
         status: "blocked",
         error: message,
         source: options.source,
+        ...clientColumns,
         privacyMode: policy.mode,
         privacySummary: privacyRejected ? JSON.stringify(auditSummary(null, null, true)) : null,
       })
@@ -252,6 +260,7 @@ export async function runProtectedQuery(
         status: timedOut ? "timeout" : "error",
         error: message,
         source: options.source,
+        ...clientColumns,
         privacyMode: policy.mode,
       })
       .catch(() => {});
@@ -281,6 +290,7 @@ export async function runProtectedQuery(
       status: "success",
       error: null,
       source: options.source,
+      ...clientColumns,
       privacyMode: policy.mode,
       privacySummary: JSON.stringify(summary),
     })

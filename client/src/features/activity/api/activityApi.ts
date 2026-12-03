@@ -1,3 +1,4 @@
+import type { McpClientSummary } from "@server/mcp/clientCatalog.ts";
 import type { PrivacyAuditSummary } from "@server/privacy/constants.ts";
 
 import { platform } from "@/platform";
@@ -29,6 +30,8 @@ export interface ActivityItem {
   rows: number | null;
   error: string | null;
   source: ActivitySource;
+  /** AI client that made the request, as it named itself. Null for app activity and older logs. */
+  client: McpClientSummary | null;
   args: string | null;
   hint: string | null;
   /** Privacy mode applied to an AI client query; null for app queries and tool calls. */
@@ -50,6 +53,8 @@ export interface ActivityFilters {
   privacy?: ActivityPrivacyFilter;
   tool?: string;
   source?: ActivitySource;
+  /** AI client name as reported by the client (McpClientSummary.name). */
+  client?: string;
   from?: string;
 }
 
@@ -63,6 +68,7 @@ export async function getActivity(filters: ActivityFilters): Promise<ActivityRes
   if (filters.privacy) query.set("privacy", filters.privacy);
   if (filters.tool) query.set("tool", filters.tool);
   if (filters.source) query.set("source", filters.source);
+  if (filters.client) query.set("client", filters.client);
   if (filters.from) query.set("from", filters.from);
   const serverInfo = await platform.getServerInfo();
   const response = await fetch(`${serverInfo.baseUrl}/api/activity?${query}`, {
@@ -83,6 +89,7 @@ export async function exportActivity(
   if (filters.privacy) query.set("privacy", filters.privacy);
   if (filters.tool) query.set("tool", filters.tool);
   if (filters.source) query.set("source", filters.source);
+  if (filters.client) query.set("client", filters.client);
   if (filters.from) query.set("from", filters.from);
   const serverInfo = await platform.getServerInfo();
   const response = await fetch(`${serverInfo.baseUrl}/api/activity/export?${query}`, {
@@ -90,6 +97,16 @@ export async function exportActivity(
   });
   if (!response.ok) throw new Error("Could not export activity");
   return { blob: await response.blob(), truncated: response.headers.get("X-Truncated") === "true" };
+}
+
+/** AI clients seen in the activity log, most recent first. */
+export async function getActivityClients(): Promise<McpClientSummary[]> {
+  const serverInfo = await platform.getServerInfo();
+  const response = await fetch(`${serverInfo.baseUrl}/api/activity/clients`, {
+    headers: { "X-App-Session": serverInfo.sessionToken },
+  });
+  if (!response.ok) throw new Error("Could not load AI clients");
+  return ((await response.json()) as { clients: McpClientSummary[] }).clients;
 }
 
 export async function getDailyActivityStats(

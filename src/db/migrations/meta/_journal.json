@@ -64,6 +64,13 @@
       "when": 1796235056236,
       "tag": "0008_global_privacy_policy",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796272831293,
+      "tag": "0009_mcp_client",
+      "breakpoints": true
     }
   ]
 }

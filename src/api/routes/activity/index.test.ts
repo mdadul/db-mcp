@@ -130,7 +130,7 @@ test("activity endpoint returns redacted tool arguments with safe error hints", 
   assert.match(csvExport.headers.get("content-type") ?? "", /text\/csv/);
   assert.equal(csvExport.headers.get("x-truncated"), "false");
   const csvText = await csvExport.text();
-  assert.match(csvText.split("\r\n")[0] ?? "", /^createdAt,source,kind,tool/);
+  assert.match(csvText.split("\r\n")[0] ?? "", /^createdAt,source,client,kind,tool/);
   assert.ok(csvText.includes("execute_read_query"));
   assert.ok(!csvText.includes("never-return-this"));
   assert.ok(!csvText.includes("person@example.com"));
