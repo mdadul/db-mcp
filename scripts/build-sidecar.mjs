@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
@@ -212,10 +212,10 @@ async function fetchNodeBinary(triple, nodeRelease) {
 
   if (info.archiveExt === "zip") {
     const archiveMember = join(archiveRoot, "node.exe").replaceAll("\\", "/");
-    run("tar", ["-xf", archivePath, "-C", extractedPath, archiveMember]);
+    tarExtract(archivePath, extractedPath, archiveMember);
     await copyFile(join(extractedPath, archiveRoot, "node.exe"), outputPath);
   } else {
-    run("tar", ["-xf", archivePath, "-C", extractedPath, `${archiveRoot}/bin/node`]);
+    tarExtract(archivePath, extractedPath, `${archiveRoot}/bin/node`);
     await copyFile(join(extractedPath, archiveRoot, "bin", "node"), outputPath);
   }
 
@@ -299,6 +299,16 @@ async function download(url, destination) {
   if (!response.ok) throw new Error(`Download failed (${response.status}): ${url}`);
   const data = Buffer.from(await response.arrayBuffer());
   await writeFile(destination, data);
+}
+
+/**
+ * Extracts one member with tar. On Windows runners, tar is often GNU tar (from Git Bash), which
+ * reads "D:\\..." as a remote host and fails. Relative paths have no drive letter, so they work
+ * with either tar.
+ */
+function tarExtract(archive, destination, member) {
+  const toRelative = (path) => relative(process.cwd(), path).replaceAll("\\", "/");
+  run("tar", ["-xf", toRelative(archive), "-C", toRelative(destination), member]);
 }
 
 function run(command, args, options = {}) {
