@@ -1,6 +1,6 @@
 [package]
 name = "db-mcp-desktop"
-version = "0.1.4"
+version = "0.1.5"
 description = "DB MCP Desktop"
 authors = ["DB MCP"]
 edition = "2021"

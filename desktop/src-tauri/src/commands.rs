@@ -8,6 +8,7 @@ use tokio::sync::Mutex;
 use crate::{
     ai_clients,
     background::{self, BackgroundServerStatus},
+    launch::{self, Lifecycle},
     settings::{AppSettings, SettingsPatch, SettingsStore},
     supervisor::{ServerInfo, Supervisor},
 };
@@ -229,6 +230,7 @@ pub async fn update_settings(
     patch: SettingsPatch,
     settings: State<'_, SettingsStore>,
     state: State<'_, SupervisorState>,
+    lifecycle: State<'_, Lifecycle>,
 ) -> Result<AppSettings, String> {
     if let Some(port) = patch.port {
         crate::supervisor::validate_port(port)?;
@@ -238,7 +240,8 @@ pub async fn update_settings(
     let background_change = patch.background_server;
     let autostart_change = patch.launch_at_login;
     if let Some(enabled) = background_change.filter(|enabled| *enabled != old.background_server) {
-        set_background_server(app, enabled, settings.clone(), state).await?;
+        let _turn = lifecycle.0.lock().await;
+        set_background_server_unlocked(app, enabled, settings.clone(), state).await?;
         return Ok(settings.get());
     }
     let updated = settings.update(patch)?;
@@ -321,6 +324,18 @@ pub async fn set_background_server(
     enabled: bool,
     settings: State<'_, SettingsStore>,
     state: State<'_, SupervisorState>,
+    lifecycle: State<'_, Lifecycle>,
+) -> Result<BackgroundServerStatus, String> {
+    let _turn = lifecycle.0.lock().await;
+    set_background_server_unlocked(app, enabled, settings, state).await
+}
+
+/// The body of `set_background_server`. The caller must hold the lifecycle lock.
+async fn set_background_server_unlocked(
+    app: AppHandle,
+    enabled: bool,
+    settings: State<'_, SettingsStore>,
+    state: State<'_, SupervisorState>,
 ) -> Result<BackgroundServerStatus, String> {
     if enabled {
         background::permanent_executable()?;
@@ -362,7 +377,7 @@ pub async fn set_background_server(
         wait_and_attach(&app, &state, port).await?;
     } else {
         background::unregister()?;
-        wait_for_background_stop(settings.get().port).await?;
+        launch::stop_background_service(&app, settings.get().port).await?;
         settings.update(SettingsPatch {
             background_server: Some(false),
             ..SettingsPatch::default()
@@ -384,7 +399,9 @@ pub async fn restart_background_server(
     app: AppHandle,
     settings: State<'_, SettingsStore>,
     state: State<'_, SupervisorState>,
+    lifecycle: State<'_, Lifecycle>,
 ) -> Result<BackgroundServerStatus, String> {
+    let _turn = lifecycle.0.lock().await;
     if !settings.get().background_server {
         return Err("Background server is not enabled".to_owned());
     }
@@ -411,13 +428,15 @@ pub async fn stop_background_server(
     app: AppHandle,
     settings: State<'_, SettingsStore>,
     state: State<'_, SupervisorState>,
+    lifecycle: State<'_, Lifecycle>,
 ) -> Result<BackgroundServerStatus, String> {
+    let _turn = lifecycle.0.lock().await;
     settings.update(SettingsPatch {
         background_server: Some(false),
         ..SettingsPatch::default()
     })?;
     background::unregister()?;
-    wait_for_background_stop(settings.get().port).await?;
+    launch::stop_background_service(&app, settings.get().port).await?;
     {
         let mut supervisor = state.lock().await;
         let supervisor = supervisor
@@ -431,53 +450,61 @@ pub async fn stop_background_server(
 
 #[tauri::command]
 pub async fn prepare_app_update(
-    settings: State<'_, SettingsStore>,
-    state: State<'_, SupervisorState>,
-) -> Result<(), String> {
-    if settings.get().background_server {
-        background::stop()?;
-        if let Err(error) = wait_for_background_stop(settings.get().port).await {
-            let _ = background::start();
-            return Err(error);
-        }
-    }
-    let mut supervisor = state.lock().await;
-    let supervisor = supervisor
-        .as_mut()
-        .ok_or_else(|| "Backend supervisor is not initialized".to_owned())?;
-    supervisor.stop_for_exit().await?;
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn resume_app_after_update(
     app: AppHandle,
     settings: State<'_, SettingsStore>,
     state: State<'_, SupervisorState>,
+    lifecycle: State<'_, Lifecycle>,
+    target_version: String,
 ) -> Result<(), String> {
+    let _turn = lifecycle.0.lock().await;
     let port = settings.get().port;
-    if settings.get().background_server {
-        background::start()?;
-        if let Err(error) = wait_and_attach(&app, &state, port).await {
-            let _ = background::unregister();
-            let mut supervisor = state.lock().await;
-            if let Some(supervisor) = supervisor.as_mut() {
-                let _ = supervisor.start(port).await;
-            }
-            return Err(error);
-        }
-    } else {
-        let mut supervisor = state.lock().await;
-        supervisor
+    log::info!("[update] stopping backends before installing {target_version}");
+    {
+        let mut guard = state.lock().await;
+        guard
             .as_mut()
             .ok_or_else(|| "Backend supervisor is not initialized".to_owned())?
-            .start(port)
+            .stop_for_exit()
             .await?;
+    }
+    // Stops the background service and any background process still on the port, and waits
+    // until the port is free. Nothing is started here, so no stale process can be kept.
+    launch::stop_background_service(&app, port).await?;
+    launch::write_pending_update(&app, &target_version)?;
+    log::info!("[update] backends stopped; installing {target_version}");
+    Ok(())
+}
+
+/// Runs when an install fails before the app restarts. Restores the backend the same way launch
+/// does, so the user gets back a working app with the setting unchanged.
+#[tauri::command]
+pub async fn resume_app_after_update(
+    app: AppHandle,
+    state: State<'_, SupervisorState>,
+    lifecycle: State<'_, Lifecycle>,
+) -> Result<(), String> {
+    let _turn = lifecycle.0.lock().await;
+    launch::clear_pending_update(&app);
+    log::info!("[update] restoring the backend after an unfinished update");
+    if let Some(notice) = launch::restore(&app, &state).await {
+        launch::notify(&state, notice).await;
     }
     Ok(())
 }
 
-async fn wait_and_attach(
+/// Lets the UI write update progress and install errors to the app log, where they can be
+/// read after the app has restarted.
+#[tauri::command]
+pub fn report_update_event(level: String, message: String) {
+    let message: String = message.chars().take(2_000).collect();
+    if level == "error" {
+        log::error!("[update] {message}");
+    } else {
+        log::info!("[update] {message}");
+    }
+}
+
+pub(crate) async fn wait_and_attach(
     app: &AppHandle,
     state: &SupervisorState,
     port: u16,
@@ -489,7 +516,9 @@ async fn wait_and_attach(
         .join("server.json");
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
     loop {
-        if let Some(record) = crate::supervisor::read_server_record(&path)? {
+        // A record that is missing, unreadable or from an older build is not an error here:
+        // the new background process overwrites it once it is healthy.
+        if let Ok(Some(record)) = crate::supervisor::read_server_record(&path) {
             if record.port == port {
                 let mut supervisor = state.lock().await;
                 if let Some(supervisor) = supervisor.as_mut() {
@@ -504,26 +533,6 @@ async fn wait_and_attach(
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
-}
-
-async fn wait_for_background_stop(port: u16) -> Result<(), String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_millis(300))
-        .build()
-        .map_err(|error| error.to_string())?;
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-    while tokio::time::Instant::now() < deadline {
-        if client
-            .get(format!("http://127.0.0.1:{port}/api/health"))
-            .send()
-            .await
-            .is_err()
-        {
-            return Ok(());
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    Err("Background server did not stop within 5 seconds".to_owned())
 }
 
 #[tauri::command]
