@@ -1,6 +1,6 @@
 ---
 import Icon from "./Icon.astro";
-import { REPO, RELEASES } from "../data/site";
+import { REPO } from "../data/site";
 ---
 
 <section class="hero" id="top">
@@ -27,7 +27,7 @@ import { REPO, RELEASES } from "../data/site";
     </p>
 
     <div class="cta">
-      <a class="btn btn-primary" href={RELEASES} data-download>
+      <a class="btn btn-primary" href="#download" data-download>
         <Icon name="download" />
         <span data-download-label>Download for free</span>
       </a>
@@ -36,6 +36,10 @@ import { REPO, RELEASES } from "../data/site";
         <span>View on GitHub</span>
       </a>
     </div>
+    <p class="alt">
+      <span data-download-detail hidden></span>
+      <a href="#download">Other platforms</a>
+    </p>
     <p class="meta">
       <span>
         <Icon name="check" size={15} /> No account
@@ -211,6 +215,23 @@ import { REPO, RELEASES } from "../data/site";
     gap: 12px;
     justify-content: center;
     flex-wrap: wrap;
+  }
+  .alt {
+    display: flex;
+    gap: 6px 16px;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin: 14px 0 0;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .alt a {
+    color: var(--fg-2);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .alt a:hover {
+    color: var(--fg);
   }
   .meta {
     display: flex;

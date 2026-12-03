@@ -11,6 +11,7 @@ import Tools from "../components/Tools.astro";
 import Security from "../components/Security.astro";
 import OpenSource from "../components/OpenSource.astro";
 import Faq from "../components/Faq.astro";
+import Downloads from "../components/Downloads.astro";
 import Footer from "../components/Footer.astro";
 ---
 
@@ -28,6 +29,7 @@ import Footer from "../components/Footer.astro";
     <Setup />
     <Tools />
     <Security />
+    <Downloads />
     <OpenSource />
     <Faq />
   </main>
@@ -51,22 +53,6 @@ import Footer from "../components/Footer.astro";
       card.style.setProperty("--my", `${e.clientY - r.top}px`);
     });
   });
-
-  // Name the visitor's OS on the download buttons.
-  const ua = navigator.userAgent;
-  const os =
-    /Mac/i.test(ua) && !/iPhone|iPad/i.test(ua)
-      ? "macOS"
-      : /Windows/i.test(ua)
-        ? "Windows"
-        : /Linux/i.test(ua) && !/Android/i.test(ua)
-          ? "Linux"
-          : null;
-  if (os) {
-    document.querySelectorAll("[data-download-label]").forEach((el) => {
-      el.textContent = `Download for ${os}`;
-    });
-  }
 
   // Tabs with arrow-key navigation.
   document.querySelectorAll<HTMLElement>("[data-tabs]").forEach((root) => {

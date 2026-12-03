@@ -1,6 +1,6 @@
 ---
 import Icon from "./Icon.astro";
-import { INSTALL, REPO, RELEASES } from "../data/site";
+import { INSTALL, REPO } from "../data/site";
 
 const links = [
   { href: INSTALL, label: "Install" },
@@ -32,7 +32,7 @@ const homeHref = (href: string) => (onInstallPage ? `/${href}` : href);
         <span class="gh-label">Star</span>
         <span class="gh-count" data-stars hidden></span>
       </a>
-      <a class="btn btn-primary btn-sm" href={RELEASES}>
+      <a class="btn btn-primary btn-sm" href="#download">
         <Icon name="download" size={16} />
         <span>Download</span>
       </a>
@@ -64,7 +64,7 @@ const homeHref = (href: string) => (onInstallPage ? `/${href}` : href);
       ))}
     </nav>
     <div class="drawer-actions">
-      <a class="btn btn-primary" href={RELEASES}>
+      <a class="btn btn-primary" href="#download" data-menu-link>
         <Icon name="download" size={18} />
         <span>Download DB MCP</span>
       </a>

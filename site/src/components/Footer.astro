@@ -1,6 +1,6 @@
 ---
 import Icon from "./Icon.astro";
-import { INSTALL, REPO, ISSUES, RELEASES } from "../data/site";
+import { INSTALL, REPO, ISSUES } from "../data/site";
 
 const onInstallPage = Astro.url.pathname.replace(/\/+$/, "") === INSTALL;
 const homeHref = (href: string) => (onInstallPage ? `/${href}` : href);
@@ -18,7 +18,7 @@ const cols = [
   {
     title: "Get started",
     links: [
-      { href: RELEASES, label: "Download" },
+      { href: "#download", label: "Download" },
       { href: INSTALL, label: "Installation guide" },
       { href: homeHref("#setup"), label: "Connect a client" },
       { href: `${REPO}#readme`, label: "Documentation" },
@@ -43,7 +43,7 @@ const cols = [
     </h2>
     <p class="reveal">Free, open source and running on your machine in minutes.</p>
     <div class="cta reveal">
-      <a class="btn btn-primary" href={RELEASES} data-download>
+      <a class="btn btn-primary" href="#download" data-download>
         <Icon name="download" />
         <span data-download-label>Download for free</span>
       </a>
@@ -53,7 +53,9 @@ const cols = [
       </a>
     </div>
     <p class="platforms">
-      macOS (Apple silicon &amp; Intel) · Windows · Linux (AppImage, deb, rpm)
+      <a href="#download">
+        macOS (Apple silicon &amp; Intel) · Windows · Linux (AppImage, deb, rpm)
+      </a>
     </p>
   </div>
 </section>
@@ -136,6 +138,9 @@ const cols = [
     margin: 24px 0 0;
     color: var(--mut);
     font-size: 13px;
+  }
+  .platforms a:hover {
+    color: var(--fg);
   }
   .footer {
     border-top: 1px solid var(--line);

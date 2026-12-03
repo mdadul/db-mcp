@@ -1,0 +1,209 @@
+---
+import Icon from "./Icon.astro";
+import { INSTALL, RELEASES } from "../data/site";
+import { assetHref, platforms } from "../data/downloads";
+import { getBuildRelease } from "../data/latestRelease";
+
+interface Props {
+  /** Cards only, without the section heading. Used inside the install guide. */
+  compact?: boolean;
+}
+const { compact = false } = Astro.props;
+
+const release = await getBuildRelease();
+const icons = { macos: "apple", windows: "windows", linux: "terminal" } as const;
+---
+
+<section class:list={["downloads", { section: !compact, compact }]} id="download">
+  <div class:list={{ container: !compact }}>
+    {!compact && (
+      <div class="section-head reveal">
+        <span class="kicker">Download</span>
+        <h2>Get DB MCP for your computer</h2>
+        <p>Free and open source. Pick your platform and the installer downloads directly.</p>
+      </div>
+    )}
+
+    <div class="grid">
+      {platforms.map((p) => (
+        <article class="card reveal" data-platform={p.platform}>
+          <header>
+            <span class="logo">
+              <Icon name={icons[p.platform]} size={22} />
+            </span>
+            <div>
+              <h3>{p.name}</h3>
+              <p>{p.requirement}</p>
+            </div>
+            <span class="badge">Your OS</span>
+          </header>
+          <ul>
+            {p.options.map((o) => (
+              <li>
+                <a class="option" href={assetHref(release, o.id)} data-asset={o.id}>
+                  <span>
+                    <b>{o.label}</b>
+                    <small>{o.detail}</small>
+                  </span>
+                  <Icon name="download" size={18} />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </article>
+      ))}
+    </div>
+
+    <p class="meta">
+      <span data-release-version hidden={!release.version}>
+        Latest version <b data-release-version-text>{release.version}</b>
+      </span>
+      <a href={RELEASES} target="_blank" rel="noopener">
+        All releases &amp; release notes
+      </a>
+      {!compact && <a href={INSTALL}>Installation guide</a>}
+    </p>
+  </div>
+</section>
+
+<style>
+  .compact {
+    margin-top: 8px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--card);
+    transition:
+      border-color 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+  .card:global(.current) {
+    border-color: rgba(34, 211, 238, 0.45);
+    box-shadow: 0 20px 60px -30px rgba(34, 211, 238, 0.45);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  header > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .logo {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
+    border: 1px solid var(--line-strong);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--fg);
+  }
+  h3 {
+    margin: 0;
+    font-size: 19px;
+    letter-spacing: -0.01em;
+  }
+  header p {
+    margin: 0;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .badge {
+    display: none;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(34, 211, 238, 0.12);
+    color: var(--cyan);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .card:global(.current) .badge {
+    display: inline-block;
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+  .option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    transition:
+      background 0.15s ease,
+      border-color 0.15s ease,
+      transform 0.15s ease;
+  }
+  .option:hover {
+    background: rgba(255, 255, 255, 0.07);
+    border-color: rgba(34, 211, 238, 0.45);
+    transform: translateY(-1px);
+  }
+  .option > span {
+    display: grid;
+    min-width: 0;
+  }
+  .option b {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .option small {
+    color: var(--mut);
+    font-size: 12.5px;
+  }
+  .option :global(svg) {
+    flex: none;
+    color: var(--cyan);
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 24px;
+    margin: 28px 0 0;
+    color: var(--mut);
+    font-size: 14px;
+  }
+  .compact .meta {
+    justify-content: flex-start;
+    margin-top: 16px;
+  }
+  .meta b {
+    color: var(--fg);
+    font-family: var(--mono);
+    font-weight: 500;
+  }
+  .meta a {
+    color: var(--fg-2);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .meta a:hover {
+    color: var(--fg);
+  }
+  @media (max-width: 900px) {
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

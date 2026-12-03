@@ -2,6 +2,7 @@
 import Base from "../layouts/Base.astro";
 import Nav from "../components/Nav.astro";
 import Footer from "../components/Footer.astro";
+import Downloads from "../components/Downloads.astro";
 import { RELEASES } from "../data/site";
 ---
 
@@ -19,16 +20,16 @@ import { RELEASES } from "../data/site";
           Download the build for your computer, install it, then open DB MCP. The first launch on
           macOS needs one extra approval because these builds are not notarized.
         </p>
-        <a class="btn btn-primary" href={RELEASES}>
-          Download from GitHub Releases
-        </a>
+        <Downloads compact />
 
         <section class="platform" id="macos">
           <h2>macOS</h2>
           <ol>
             <li>
-              Open <a href={RELEASES}>GitHub Releases</a> and download the DMG for your Mac. Choose
-              <strong>aarch64</strong> for Apple silicon, or <strong>x64</strong> for Intel.
+              Download the DMG for your Mac from the <a href="#download">macOS downloads</a> above.
+              Choose <strong>Apple silicon</strong> for M-series Macs, or <strong>Intel</strong> for
+              older Macs. To check, open the Apple menu → About This Mac and look at Chip or
+              Processor.
             </li>
             <li>
               Open the downloaded DMG and drag <strong>DB MCP.app</strong> into Applications.
@@ -44,8 +45,9 @@ import { RELEASES } from "../data/site";
             </li>
           </ol>
           <p class="note">
-            Only allow apps you trust. Download DB MCP from the official GitHub Releases page linked
-            above. macOS remembers this approval for future launches.
+            Only allow apps you trust. Download DB MCP from this site or the official
+            <a href={RELEASES}>GitHub Releases</a> page. macOS remembers this approval for future
+            launches.
           </p>
         </section>
 
@@ -53,8 +55,8 @@ import { RELEASES } from "../data/site";
           <h2>Windows</h2>
           <ol>
             <li>
-              Download the <strong>.msi</strong> or <strong>.exe</strong> installer from GitHub
-              Releases.
+              Download the <strong>.exe</strong> installer (or the <strong>.msi</strong> package for
+              managed installs) from the <a href="#download">Windows downloads</a> above.
             </li>
             <li>Open the downloaded installer and follow its prompts.</li>
             <li>
@@ -66,7 +68,9 @@ import { RELEASES } from "../data/site";
 
         <section class="platform" id="linux">
           <h2>Linux</h2>
-          <p>Choose an installer from GitHub Releases:</p>
+          <p>
+            Choose an installer from the <a href="#download">Linux downloads</a> above:
+          </p>
           <ul>
             <li>
               <strong>.AppImage:</strong> make the downloaded file executable, then open it.

@@ -89,6 +89,9 @@ jobs:
 
       - name: Build site
         working-directory: site
+        env:
+          # Resolves direct installer links from the latest release without hitting the anonymous rate limit.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun run build
 
   rust:

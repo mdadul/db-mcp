@@ -46,6 +46,10 @@ const socialImageAlt =
 </html>
 
 <script>
+  import { initDownloads } from "../scripts/downloads";
+
+  void initDownloads();
+
   const revealItems = document.querySelectorAll<HTMLElement>(".reveal");
 
   if ("IntersectionObserver" in window) {
