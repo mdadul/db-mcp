@@ -33,10 +33,31 @@ function rejected(
   return !result.ok;
 }
 
-test("blocked columns are rejected in every clause, not only the select list", () => {
+test("blocked columns selected directly in the outer SELECT list run and come back masked", () => {
   for (const query of [
     "SELECT password_hash FROM users",
+    "SELECT id, email, password_hash FROM users",
+    "SELECT u.password_hash AS secret FROM users u",
+    "SELECT * FROM users",
+    "SELECT id, api_key FROM keys UNION ALL SELECT id, api_key FROM old_keys",
+    "SELECT id, password_hash FROM users WHERE id = 1 ORDER BY id",
+  ]) {
+    assert.equal(rejected(query), false, query);
+    assert.equal(rejected(query, balanced), false, `balanced: ${query}`);
+  }
+  for (const engine of ["mysql", "sqlite", "redshift"] as const) {
+    assert.equal(rejected("SELECT id, password_hash FROM users", strict, engine), false, engine);
+  }
+});
+
+test("blocked columns are rejected everywhere outside the outer SELECT list", () => {
+  for (const query of [
     "SELECT id FROM users WHERE password_hash LIKE 'a%'",
+    "SELECT password_hash FROM users ORDER BY 1",
+    "SELECT password_hash, count(*) FROM users GROUP BY 1",
+    "SELECT COUNT(DISTINCT password_hash) FROM users",
+    "SELECT password_hash FROM users UNION SELECT api_key FROM keys",
+    "SELECT * FROM (SELECT password_hash FROM users) t",
     "SELECT id FROM users ORDER BY api_token",
     "SELECT count(*) FROM users GROUP BY password",
     "SELECT u.id FROM users u JOIN sessions s ON s.session_token = u.id",
@@ -370,15 +391,15 @@ test("UNION merges actions per output position", () => {
 
 test("table-specific rules resolve aliases and leave other tables alone", () => {
   const p = policy("balanced", [{ table: "customers", column: "notes", action: "block" }]);
-  assert.equal(rejected("SELECT c.notes FROM customers c", p), true);
-  assert.equal(rejected("SELECT notes FROM public.customers", p), true);
-  assert.equal(rejected("SELECT notes FROM orders", p), false);
+  assert.equal(rejected("SELECT id FROM customers c WHERE c.notes LIKE 'a%'", p), true);
+  assert.equal(rejected("SELECT id FROM public.customers WHERE notes LIKE 'a%'", p), true);
+  assert.equal(rejected("SELECT id FROM orders WHERE notes LIKE 'a%'", p), false);
 });
 
 test("an explicit allow rule overrides name detection", () => {
   const p = policy("strict", [{ table: "users", column: "password_hint", action: "allow" }]);
-  assert.equal(rejected("SELECT password_hint FROM users", p), false);
-  assert.equal(rejected("SELECT password_hint FROM admins", p), true);
+  assert.equal(rejected("SELECT id FROM users WHERE password_hint = 'x'", p), false);
+  assert.equal(rejected("SELECT id FROM admins WHERE password_hint = 'x'", p), true);
 });
 
 test("Full mode without rules skips analysis", () => {

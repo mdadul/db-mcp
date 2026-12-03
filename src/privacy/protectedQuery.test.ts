@@ -81,7 +81,7 @@ test("MCP results pass through the privacy policy and the preview shows the same
     "missing global policy defaults to Strict",
   );
 
-  // --- Strict: masked, blocked column removed, free text scanned ---
+  // --- Strict: masked, blocked column returned masked, free text scanned ---
   const strictResult = await callTool(handleMcpRequest, "execute_read_query", {
     database_id: connection.id,
     query: "SELECT * FROM users ORDER BY id",
@@ -98,19 +98,38 @@ test("MCP results pass through the privacy policy and the preview shows the same
     };
     hint: string;
   };
-  assert.deepEqual(strictPayload.columns, ["id", "name", "email", "phone", "notes"]);
+  assert.deepEqual(strictPayload.columns, [
+    "id",
+    "name",
+    "email",
+    "phone",
+    "password_hash",
+    "notes",
+  ]);
   assert.deepEqual(strictPayload.rows[0], {
     id: 101,
     name: "John",
     email: "j***@gmail.com",
     phone: "+8801****78",
+    password_hash: "********",
     notes: "VIP",
   });
   assert.equal(strictPayload.rows[1]!.notes, "reach at s***@mail.com");
   assert.deepEqual(strictPayload.privacy.blocked_columns, ["password_hash"]);
-  assert.equal(strictPayload.privacy.masked_values, 6);
+  assert.equal(strictPayload.privacy.masked_values, 9);
   assert.match(strictPayload.hint, /strict privacy policy/);
   assert.equal(JSON.stringify(strictPayload).includes("john@gmail.com"), false);
+  assert.equal(JSON.stringify(strictPayload).includes("$2b$12$"), false);
+
+  // Selecting a blocked column by name returns it masked instead of rejecting the query
+  const blockedSelected = await callTool(handleMcpRequest, "execute_read_query", {
+    database_id: connection.id,
+    query: "SELECT id, password_hash AS secret FROM users WHERE id = 102",
+  });
+  assert.equal(blockedSelected.isError, undefined);
+  assert.deepEqual((blockedSelected.payload as { rows: unknown[] }).rows, [
+    { id: 102, secret: "********" },
+  ]);
 
   // Aliasing a column does not escape its rule
   const aliased = await callTool(handleMcpRequest, "execute_read_query", {
@@ -216,7 +235,16 @@ test("MCP results pass through the privacy policy and the preview shows the same
     query: "SELECT id, notes FROM users",
     limit: 1000,
   });
-  assert.equal(limited.isError, true, "notes is now blocked in every clause");
+  assert.equal(limited.isError, undefined, "a blocked column in the SELECT list is masked");
+  assert.deepEqual(
+    (limited.payload as { rows: Record<string, unknown>[] }).rows.map((row) => row.notes),
+    ["********", "********"],
+  );
+  const filteredOnBlocked = await callTool(handleMcpRequest, "execute_read_query", {
+    database_id: connection.id,
+    query: "SELECT id FROM users WHERE notes = 'VIP'",
+  });
+  assert.equal(filteredOnBlocked.isError, true, "filtering on a blocked column is rejected");
   const capped = await callTool(handleMcpRequest, "execute_read_query", {
     database_id: connection.id,
     query: "SELECT id FROM users",

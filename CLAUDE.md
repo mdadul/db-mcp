@@ -33,7 +33,7 @@ src/privacy/                ← Privacy engine: everything an AI client receives
   policy.ts                 ← modes (strict/balanced/full), PII categories, column rules, limits (zod)
   detectors.ts              ← PII detection by column name and by value pattern
   rules.ts                  ← column decision: manual rule > name detection > allow
-  sqlAnalysis.ts            ← node-sql-parser AST check: blocked columns in any clause, derived columns
+  sqlAnalysis.ts            ← node-sql-parser AST check: blocked columns outside the SELECT list, derived columns
   engine.ts                 ← result sanitization, nested JSON, error redaction, response size cap
   maskers.ts                ← mask formats and keyed HMAC hashing
   protectedQuery.ts         ← runProtectedQuery: the only path from query results to MCP and the preview
@@ -98,7 +98,8 @@ Do not start `src/index.ts` directly: it exits unless `APP_SESSION_TOKEN` is set
 - Column decision order: manual column rule (table-specific beats column-only) > column-name detection > allow. Value scanning then runs on allowed columns, except columns with an explicit `allow` rule
 - Hidden tables are configured globally and are omitted from AI schema tools and rejected by SQL/MongoDB query analysis on every connection. Catalog queries such as `information_schema`, `pg_catalog` or `sqlite_master` can still reveal hidden table names and column names, but not their rows.
 - Functions that run SQL from a string, export whole tables or read files (`query_to_xml`, `table_to_xml`, `ts_stat`, `dblink`, `pg_read_file`, `LOAD_FILE`; see `UNSAFE_FUNCTIONS` in `sqlAnalysis.ts`) are rejected whenever analysis runs, because the SQL inside a string literal is invisible to the analyzer. Add new ones there
-- Before a query runs, `analyzeQuery` rejects references to blocked columns in any clause (WHERE, ORDER BY, JOIN, GROUP BY, CTEs, subqueries) to stop inference through predicates. In Strict mode it also rejects SQL it cannot parse and whole-row references (`row_to_json(u)`)
+- Blocked columns are returned masked, never rejected for being selected: a bare reference in the outer SELECT list (or `SELECT *`) runs, and the engine replaces each value with its category mask (`********` for passwords and tokens, `****1234` for card numbers, `****89` for national IDs; fully masked when there is no category). The same applies to blocked JSON fields and to blocked values found inside other columns. Columns from hidden tables are the exception: they are dropped
+- Before a query runs, `analyzeQuery` rejects blocked columns everywhere else (WHERE, ORDER BY, JOIN, GROUP BY, expressions, `COUNT(col)`, CTE and subquery SELECT lists, UNION/INTERSECT/EXCEPT positions) to stop inference through predicates. In Strict mode it also rejects SQL it cannot parse and whole-row references (`row_to_json(u)`)
 - `restrictMaskedColumns` defaults to true: AI clients may select masked or hashed columns directly, group by them, or use them in `COUNT`, but cannot filter, join, sort or compute on them; users can turn this off in the global policy
 - Column origin comes from driver metadata (`DbExecutor.queryDetailed`), so aliases and `SELECT *` cannot bypass rules. Computed columns inherit the most restrictive action of the columns they read
 - Hashing is HMAC with a key derived from `ENCRYPTION_KEY`, so low-entropy values cannot be brute-forced from their hashes
@@ -113,7 +114,7 @@ All MCP tools are designed to be **agent-friendly**:
 - **Hints in output**: Each tool includes a `hint` field guiding the next step (e.g. "call get_table_schema next")
 - **Structured errors**: Errors are JSON objects with `error` and `hint` fields, not bare strings
 - **Filtering & search**: `get_database_schema` accepts an optional `filter` parameter to avoid dumping huge schemas
-- **Row count & truncation**: `execute_read_query` returns `{ row_count, truncated, columns, rows, privacy, hint }` so agents know if results were capped and which columns were masked, hashed or removed
+- **Row count & truncation**: `execute_read_query` returns `{ row_count, truncated, columns, rows, privacy, hint }` so agents know if results were capped and which columns were masked, hashed or blocked
 - **Consistent field names**: Output field names match tool parameter names (e.g. `database_id`) for reduced confusion
 
 ### Adding a new MCP tool

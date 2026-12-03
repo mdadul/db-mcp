@@ -3,7 +3,7 @@ import type { PrivacyAuditSummary } from "@server/privacy/constants.ts";
 import { platform } from "@/platform";
 
 export type ActivityStatus = "success" | "error" | "timeout" | "blocked";
-/** protected: the privacy policy masked, hashed or removed data; rejected: it refused the query. */
+/** protected: the privacy policy masked, hashed or blocked data; rejected: it refused the query. */
 export type ActivityPrivacyFilter = "protected" | "rejected";
 export type ActivitySource = "mcp" | "agent" | "app";
 export type DailyStatsSource = ActivitySource | "all";

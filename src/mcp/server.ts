@@ -65,7 +65,7 @@ function registerTools(server: McpServer) {
     "execute_read_query",
     {
       description:
-        "Execute a read-only SQL query (SELECT, EXPLAIN, DESCRIBE, SHOW). Write operations are blocked. A LIMIT is automatically injected if omitted. Use the 'limit' argument to control row count (default 100, max 1000; the global policy may set a lower ceiling). Pass 'database_id' from list_databases. Results pass through the global privacy policy: sensitive columns may be masked, hashed or removed, and queries that reference blocked columns in any clause are rejected. The 'privacy' field in the result lists what was protected.",
+        "Execute a read-only SQL query (SELECT, EXPLAIN, DESCRIBE, SHOW). Write operations are blocked. A LIMIT is automatically injected if omitted. Use the 'limit' argument to control row count (default 100, max 1000; the global policy may set a lower ceiling). Pass 'database_id' from list_databases. Results pass through the global privacy policy: sensitive columns come back masked or hashed. Blocked columns can be selected and come back masked, but queries that filter, join, group, sort or compute on them are rejected. The 'privacy' field in the result lists what was protected.",
       inputSchema: {
         database_id: z.string().describe("The database ID returned by list_databases."),
         query: z.string().describe("The SQL query to execute."),

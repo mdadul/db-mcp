@@ -96,7 +96,7 @@ function PrivacyDetails({ item }: { item: ActivityItem }) {
     if (privacy.hashed_columns.length > 0)
       rows.push({ label: "Hashed", value: <ColumnList names={privacy.hashed_columns} /> });
     if (privacy.blocked_columns.length > 0)
-      rows.push({ label: "Removed", value: <ColumnList names={privacy.blocked_columns} /> });
+      rows.push({ label: "Blocked", value: <ColumnList names={privacy.blocked_columns} /> });
     if (privacy.masked_values > 0)
       rows.push({ label: "Values masked", value: privacy.masked_values.toLocaleString() });
     if (detections.length > 0)
@@ -107,7 +107,7 @@ function PrivacyDetails({ item }: { item: ActivityItem }) {
           .join(", "),
       });
     if (privacy.blocked_nested_fields > 0)
-      rows.push({ label: "Nested fields removed", value: privacy.blocked_nested_fields });
+      rows.push({ label: "Blocked nested fields", value: privacy.blocked_nested_fields });
     if (privacy.truncated_by)
       rows.push({ label: "Results", value: TRUNCATION_LABELS[privacy.truncated_by] });
   }
@@ -130,7 +130,7 @@ function PrivacyDetails({ item }: { item: ActivityItem }) {
           ))}
         </dl>
       ) : (
-        <p className="text-ui-sm text-muted-foreground">No data was masked or removed.</p>
+        <p className="text-ui-sm text-muted-foreground">No data was masked or blocked.</p>
       )}
       <p className="text-ui-xs text-muted-foreground">
         Only column names and counts are recorded, never the values.

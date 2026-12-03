@@ -124,7 +124,7 @@ function successHint(
   const protectedColumns = [
     ...privacy.masked_columns.map((name) => `${name} (masked)`),
     ...privacy.hashed_columns.map((name) => `${name} (hashed)`),
-    ...privacy.blocked_columns.map((name) => `${name} (removed)`),
+    ...privacy.blocked_columns.map((name) => `${name} (blocked, masked)`),
   ];
   const detections = Object.values(privacy.value_detections).reduce(
     (sum, count) => sum + (count ?? 0),

@@ -329,7 +329,7 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
         ? "This collection is empty (or the field sample was too small to infer any columns). Confirm the collection name via get_database_schema."
         : `Use execute_read_query to query this table.${
             hasProtected
-              ? " Columns with privacy 'block' cannot be selected, filtered, joined or sorted on; 'mask' and 'hash' columns return protected values."
+              ? " Columns with privacy 'block' can be selected directly in the outer SELECT list and return masked values, but cannot be filtered, joined, grouped, sorted or computed on; 'mask' and 'hash' columns return protected values."
               : ""
           }`,
   });

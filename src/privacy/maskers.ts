@@ -4,10 +4,7 @@ import { detectCategoryByValue } from "./detectors.ts";
 import type { PiiCategory } from "./policy.ts";
 
 export const MASKED_OBJECT = "[MASKED]";
-
-export function redactedMarker(category: PiiCategory | null): string {
-  return category ? `[REDACTED:${category}]` : "[REDACTED]";
-}
+export const FULLY_MASKED = "********";
 
 function maskWords(value: string): string {
   const words = value.trim().split(/\s+/).filter(Boolean);
@@ -50,7 +47,7 @@ export function maskString(value: string, category: PiiCategory | null): string 
       return maskTail(value, 2);
     case "password":
     case "token":
-      return "********";
+      return FULLY_MASKED;
     default:
       return maskWords(value);
   }
@@ -60,6 +57,18 @@ export function maskValue(value: unknown, category: PiiCategory | null): unknown
   if (value === null || value === undefined) return value;
   if (typeof value === "object") return MASKED_OBJECT;
   return maskString(String(value), category);
+}
+
+/**
+ * Value for a blocked column or field. Blocked data is never filtered or computed on, but when an
+ * AI client selects it, it is returned in its category's mask (card numbers keep their last four
+ * digits, secrets become ********) so the result keeps its shape. Data with no known category is
+ * fully hidden.
+ */
+export function blockValue(value: unknown, category: PiiCategory | null): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === "object") return MASKED_OBJECT;
+  return category ? maskString(String(value), category) : FULLY_MASKED;
 }
 
 let hashKey: Buffer | null = null;

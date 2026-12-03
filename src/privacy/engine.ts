@@ -1,7 +1,7 @@
 import type { ResultField } from "../services/dbExecutor.ts";
 import type { PrivacyAuditSummary } from "./constants.ts";
 import { VALUE_DETECTORS } from "./detectors.ts";
-import { hashString, hashValue, maskString, maskValue, redactedMarker } from "./maskers.ts";
+import { blockValue, hashString, hashValue, maskString, maskValue } from "./maskers.ts";
 import {
   categoryAction,
   scansValues,
@@ -31,13 +31,13 @@ export interface ColumnReport {
 
 export interface PrivacyReport {
   mode: PrivacyMode;
-  /** Output columns that were masked, hashed or removed, and why. */
+  /** Output columns that were masked, hashed or blocked, and why. */
   columns: ColumnReport[];
-  /** Values replaced because their whole column is masked or hashed. */
+  /** Values replaced because their whole column is masked, hashed or blocked. */
   maskedValues: number;
   /** PII found by value patterns inside otherwise allowed columns, per category. */
   valueDetections: Partial<Record<PiiCategory, number>>;
-  /** Nested keys (JSON values, MongoDB sub-documents) removed by a block decision. */
+  /** Nested keys (JSON values, MongoDB sub-documents) masked by a block decision. */
   blockedNestedFields: number;
 }
 
@@ -101,7 +101,7 @@ class Sanitizer {
         if (detector.validate && !detector.validate(match)) return match;
         this.report.valueDetections[detector.category] =
           (this.report.valueDetections[detector.category] ?? 0) + 1;
-        if (action === "block") return redactedMarker(detector.category);
+        // Blocked values found inside free text get the same category mask as masked ones.
         if (action === "hash") return hashString(match);
         return maskString(match, detector.category);
       });
@@ -112,6 +112,7 @@ class Sanitizer {
   applyColumnAction(value: unknown, decision: ColumnDecision): unknown {
     if (value === null || value === undefined) return value;
     this.report.maskedValues += 1;
+    if (decision.action === "block") return blockValue(value, decision.category);
     return decision.action === "hash" ? hashValue(value) : maskValue(value, decision.category);
   }
 
@@ -136,11 +137,8 @@ class Sanitizer {
         byPath.reason === "rule"
           ? byPath
           : strongest([byPath, decideColumn(this.policy, tables, key)]);
-      if (decision.action === "block") {
-        this.report.blockedNestedFields += 1;
-        continue;
-      }
-      if (decision.action === "mask" || decision.action === "hash") {
+      if (decision.action === "block") this.report.blockedNestedFields += 1;
+      if (decision.action !== "allow") {
         output[key] = this.applyColumnAction(item, decision);
       } else if (decision.reason === "rule") {
         output[key] = item; // explicit allow: the user vouched for this field
@@ -169,8 +167,9 @@ function decideOutputColumn(
   name: string,
   fields: ResultField[],
   context: QueryContext,
-): { decision: ColumnDecision; tables: string[] } {
+): { decision: ColumnDecision; tables: string[]; hidden: boolean } {
   const candidates: ColumnDecision[] = [];
+  let hidden = false;
   const originTables = new Set<string>();
   let nameIsOriginColumn = false;
   const positional =
@@ -181,6 +180,7 @@ function decideOutputColumn(
     const fieldTable = field.table;
     if (fieldTable && policy.hiddenTables.some((table) => tableMatches(table, fieldTable))) {
       candidates.push({ action: "block", category: null, reason: "rule" });
+      hidden = true;
     }
     if (field.column) {
       const tables = field.table ? [field.table] : context.tables;
@@ -199,7 +199,7 @@ function decideOutputColumn(
   // The output name is a fallback signal. When it is the origin column's own name, the origin
   // decision already covers it, and must win so a manual "allow" rule is honoured.
   if (!nameIsOriginColumn) candidates.push(decideColumn(policy, tables, name));
-  return { decision: strongest(candidates), tables };
+  return { decision: strongest(candidates), tables, hidden };
 }
 
 export interface SanitizedResult {
@@ -218,8 +218,8 @@ export function sanitizeResult(
   const sanitizer = new Sanitizer(policy);
   const names = outputNames(rows, fields);
   const plans = names.map((name) => {
-    const { decision, tables } = decideOutputColumn(policy, name, fields, context);
-    return { name, decision, tables };
+    const { decision, tables, hidden } = decideOutputColumn(policy, name, fields, context);
+    return { name, decision, tables, hidden };
   });
 
   for (const plan of plans) {
@@ -236,11 +236,11 @@ export function sanitizeResult(
   const sanitizedRows = rows.map((row) => {
     const output: Record<string, unknown> = {};
     for (const plan of plans) {
-      if (!(plan.name in row)) continue;
+      // Columns from hidden tables never leave the server, not even masked.
+      if (plan.hidden || !(plan.name in row)) continue;
       const value = row[plan.name];
       switch (plan.decision.action) {
         case "block":
-          break;
         case "mask":
         case "hash":
           output[plan.name] = sanitizer.applyColumnAction(value, plan.decision);
@@ -257,7 +257,7 @@ export function sanitizeResult(
 
   return {
     rows: sanitizedRows,
-    columns: plans.filter((plan) => plan.decision.action !== "block").map((plan) => plan.name),
+    columns: plans.filter((plan) => !plan.hidden).map((plan) => plan.name),
     report: sanitizer.report,
   };
 }

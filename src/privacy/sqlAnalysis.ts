@@ -87,7 +87,16 @@ interface ItemContext {
   decisions: ColumnDecision[];
 }
 
-type MaskedColumnContext = "restricted" | "direct";
+/**
+ * Where a column reference appears, which decides what a protected column may do there.
+ * - restricted: filters, joins, sorts, expressions. Blocked columns are rejected; masked and
+ *   hashed columns are rejected when restrictMaskedColumns is on.
+ * - direct: a bare reference in GROUP BY, COUNT(col) or the SELECT list of a CTE or subquery.
+ *   Masked and hashed columns are allowed; blocked columns are rejected.
+ * - output: a bare reference in the SELECT list of the outer query. Its value goes straight to
+ *   the result, where the engine masks it, so masked, hashed and blocked columns are all allowed.
+ */
+type MaskedColumnContext = "restricted" | "direct" | "output";
 
 /**
  * Functions that run SQL passed as a string, dump whole tables or schemas, or read server files.
@@ -190,6 +199,8 @@ class Analyzer {
   readonly unsafeFunctions: string[] = [];
   readonly restricted: string[] = [];
   readonly wholeRowRefs: string[] = [];
+  /** SELECT nodes of the outer query (and its UNION branches), whose bare columns are output. */
+  readonly outputSelects = new Set<AstNode>();
   private readonly derivedTables = new Set<string>();
   private readonly cteScopes: Set<string>[] = [];
   private readonly scopes: Scope[] = [];
@@ -249,22 +260,22 @@ class Analyzer {
       !(decision.reason === "rule" && decision.action === "allow")
     )
       decision = strongest([decision, inherited]);
-    if (decision.action === "block") {
+    if (decision.action === "block" && this.maskedColumnContext !== "output") {
       this.blocked.push(qualifier ? `${qualifier}.${column}` : column);
     }
     if (
       this.policy.restrictMaskedColumns &&
       (decision.action === "mask" || decision.action === "hash") &&
-      this.maskedColumnContext !== "direct"
+      this.maskedColumnContext === "restricted"
     ) {
       this.restricted.push(qualifier ? `${qualifier}.${column}` : column);
     }
     if (decision.action !== "allow") for (const item of this.items) item.decisions.push(decision);
   }
 
-  private visitDirectColumn(node: unknown): void {
+  private visitDirectColumn(node: unknown, context: MaskedColumnContext = "direct"): void {
     const previous = this.maskedColumnContext;
-    this.maskedColumnContext = "direct";
+    this.maskedColumnContext = context;
     this.visit(node);
     this.maskedColumnContext = previous;
   }
@@ -382,7 +393,7 @@ class Analyzer {
       const context: ItemContext = { decisions: [] };
       this.items.push(context);
       if (isBareColumnRef(expr)) {
-        this.visitDirectColumn(expr);
+        this.visitDirectColumn(expr, this.outputSelects.has(select) ? "output" : "direct");
       } else if (
         expr?.type === "aggr_func" &&
         typeof expr.name === "string" &&
@@ -419,15 +430,27 @@ class Analyzer {
       decisions.push(decision);
       names.push(name);
     }
-    // ORDER BY 2 sorts by the second output column, which the column-reference walk cannot see.
-    if (this.policy.restrictMaskedColumns && Array.isArray(select.orderby)) {
-      for (const entry of select.orderby) {
-        const expr = isNode(entry) && isNode(entry.expr) ? entry.expr : null;
-        if (expr?.type !== "number" || typeof expr.value !== "number") continue;
-        const index = expr.value - 1;
-        if (isMaskedAction(decisions[index]?.action))
-          this.restricted.push(names[index] ?? `output column ${expr.value}`);
-      }
+    // ORDER BY 2 and GROUP BY 2 use the second output column, which the column-reference walk
+    // cannot see. They follow the same rules as ORDER BY col and GROUP BY col.
+    const position = (expr: unknown): number | null =>
+      isNode(expr) && expr.type === "number" && typeof expr.value === "number"
+        ? expr.value - 1
+        : null;
+    const outputName = (index: number) => names[index] ?? `output column ${index + 1}`;
+    for (const entry of Array.isArray(select.orderby) ? select.orderby : []) {
+      const index = position(isNode(entry) ? entry.expr : null);
+      if (index === null) continue;
+      const action = decisions[index]?.action;
+      if (action === "block") this.blocked.push(outputName(index));
+      else if (this.policy.restrictMaskedColumns && isMaskedAction(action))
+        this.restricted.push(outputName(index));
+    }
+    const groupColumns =
+      isNode(select.groupby) && Array.isArray(select.groupby.columns) ? select.groupby.columns : [];
+    for (const expr of groupColumns) {
+      const index = position(expr);
+      if (index !== null && decisions[index]?.action === "block")
+        this.blocked.push(outputName(index));
     }
     this.cteScopes.pop();
     this.scopes.pop();
@@ -450,6 +473,16 @@ class Analyzer {
       const op = typeof node.set_op === "string" ? node.set_op.toLowerCase() : "";
       if (next && op !== "union all") compares = true;
       node = next;
+    }
+    if (compares && !branches.some((branch) => branch.hasStar)) {
+      // Deduplicating or intersecting on a blocked column compares its values.
+      const width = Math.max(...branches.map((branch) => branch.decisions.length));
+      for (let index = 0; index < width; index += 1) {
+        if (branches.some((branch) => branch.decisions[index]?.action === "block")) {
+          const name = branches.map((branch) => branch.names[index]).find(Boolean);
+          this.blocked.push(name ?? `output column ${index + 1}`);
+        }
+      }
     }
     if (compares && this.policy.restrictMaskedColumns) {
       if (branches.some((branch) => branch.hasStar)) {
@@ -526,8 +559,9 @@ function metadataReferencesHiddenTable(query: string, hiddenTables: readonly str
 }
 
 /**
- * Checks a read-only SQL query against the privacy policy before it runs. Rejects references to
- * blocked columns in any clause, and in Strict mode also rejects queries it cannot parse and
+ * Checks a read-only SQL query against the privacy policy before it runs. Blocked columns may be
+ * selected directly in the outer SELECT list (the engine masks their values) but are rejected in
+ * every other clause, and in Strict mode also rejects queries it cannot parse and
  * whole-row references (row_to_json(u)) that would bypass per-column rules.
  */
 export function analyzeSqlQuery(
@@ -562,15 +596,24 @@ export function analyzeSqlQuery(
     };
   }
 
+  // The outer SELECT and its UNION branches: their bare columns go straight to the result.
+  const outputSelects: AstNode[] = [];
+  for (let node: AstNode | null = root; node?.type === "select";) {
+    outputSelects.push(node);
+    // oxlint-disable-next-line eslint/no-underscore-dangle -- node-sql-parser links set operation branches through `_next`
+    node = isNode(node._next) ? node._next : null;
+  }
   const analyzer = new Analyzer(
     policy,
     strict && (engine === "postgresql" || engine === "redshift"),
   );
+  for (const node of outputSelects) analyzer.outputSelects.add(node);
   // Two passes: the first learns CTE and subquery aliases computed from sensitive columns, the
   // second applies them to references that appear before the alias is defined.
   analyzer.visit(root);
   const firstPassDerived = new Map(analyzer.derived);
   const second = new Analyzer(policy, strict && (engine === "postgresql" || engine === "redshift"));
+  for (const node of outputSelects) second.outputSelects.add(node);
   for (const [name, decision] of firstPassDerived) second.derived.set(name, decision);
 
   const branches = second.visitSetChain(root);
@@ -589,8 +632,8 @@ export function analyzeSqlQuery(
     const columns = [...new Set(second.blocked)].map((name) => `"${name}"`).join(", ");
     return {
       ok: false,
-      error: `The query references blocked column(s) ${columns}. The global privacy policy does not let AI clients read, filter, join, group or sort on them.`,
-      hint: "Remove these columns from every clause and run the query again. If access is needed, ask the user to change the column rule in DB MCP.",
+      error: `The query uses blocked column(s) ${columns} outside the SELECT list. The global privacy policy lets AI clients select blocked columns, which come back masked, but not filter, join, group, sort or compute on them.`,
+      hint: "Select these columns directly in the outer SELECT list, or remove them from the other clauses. If access is needed, ask the user to change the column rule in DB MCP.",
     };
   }
   if (second.restricted.length > 0) {

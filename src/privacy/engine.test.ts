@@ -56,17 +56,17 @@ test("masks match the documented formats", () => {
   assert.equal(maskPhone("+8801712345678"), "+8801****78");
 });
 
-test("Strict masks PII columns, removes blocked ones and scans free text", () => {
+test("Strict masks PII columns, returns blocked ones masked and scans free text", () => {
   const result = sanitizeResult(policy("strict"), users, userFields);
-  assert.deepEqual(result.columns, ["id", "name", "email", "phone", "notes"]);
+  assert.deepEqual(result.columns, ["id", "name", "email", "phone", "password_hash", "notes"]);
   const [row] = result.rows;
   assert.equal(row!.id, 101);
   assert.equal(row!.name, "John Smith", "bare 'name' is not assumed to be a person");
   assert.equal(row!.email, "j***@gmail.com");
   assert.equal(row!.phone, "+8801****78");
-  assert.equal("password_hash" in row!, false);
+  assert.equal(row!.password_hash, "********");
   assert.equal(row!.notes, "call +8801****78 or mail s***@mail.com");
-  assert.equal(result.report.maskedValues, 2);
+  assert.equal(result.report.maskedValues, 3);
   assert.deepEqual(result.report.valueDetections, { phone: 1, email: 1 });
   assert.deepEqual(
     result.report.columns.map((column) => [column.name, column.action]),
@@ -84,7 +84,7 @@ test("Full mode returns original values but still applies manual rules", () => {
   const [row] = result.rows;
   assert.equal(row!.email, "john@gmail.com");
   assert.equal(row!.notes, users[0]!.notes);
-  assert.equal("password_hash" in row!, false);
+  assert.equal(row!.password_hash, "********");
 });
 
 test("aliases cannot bypass rules: origin metadata identifies the source column", () => {
@@ -93,7 +93,35 @@ test("aliases cannot bypass rules: origin metadata identifies the source column"
     [{ contact: "john@gmail.com", secret_stuff: "x" }],
     [field("contact", "users", "email"), field("secret_stuff", "users", "password_hash")],
   );
-  assert.deepEqual(result.rows, [{ contact: "j***@gmail.com" }]);
+  assert.deepEqual(result.rows, [{ contact: "j***@gmail.com", secret_stuff: "********" }]);
+});
+
+test("blocked values keep their category mask, and unknown categories are fully masked", () => {
+  const p = policy("strict", [{ table: "users", column: "internal_code", action: "block" }]);
+  const result = sanitizeResult(
+    p,
+    [
+      {
+        card_number: "4111 1111 1111 1111",
+        ssn: "123-45-6789",
+        internal_code: "AB-1234",
+        api_key: null,
+      },
+    ],
+    [
+      field("card_number", "users", "card_number"),
+      field("ssn", "users", "ssn"),
+      field("internal_code", "users", "internal_code"),
+      field("api_key", "users", "api_key"),
+    ],
+  );
+  assert.deepEqual(result.rows, [
+    { card_number: "****1111", ssn: "****89", internal_code: "********", api_key: null },
+  ]);
+  assert.deepEqual(
+    result.report.columns.map((column) => column.action),
+    ["block", "block", "block", "block"],
+  );
 });
 
 test("hidden origin tables remove output columns as defense in depth", () => {
@@ -162,8 +190,13 @@ test("nested JSON and MongoDB documents are sanitized by key and value", () => {
   const result = sanitizeResult(p, rows, [field("_id"), field("profile"), field("settings")]);
   assert.deepEqual(result.rows[0], {
     _id: "1",
-    profile: { email: "j***@gmail.com", nickname: "J***", bio: "token [REDACTED:token]" },
-    settings: '{"theme":"dark"}',
+    profile: {
+      email: "j***@gmail.com",
+      nickname: "J***",
+      password: "********",
+      bio: "token ********",
+    },
+    settings: '{"api_key":"********","theme":"dark"}',
   });
   assert.equal(result.report.blockedNestedFields, 2);
 });
