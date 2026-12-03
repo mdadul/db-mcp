@@ -120,7 +120,7 @@ impl Supervisor {
             info: Arc::new(Mutex::new(make_server_info(
                 port,
                 String::new(),
-                ServerState::Stopped,
+                ServerState::Starting,
                 None,
                 None,
                 0,
@@ -294,19 +294,31 @@ impl Supervisor {
     }
 
     pub async fn attach(&mut self, record: ServerRecord) -> Result<ServerInfo, String> {
-        self.stop().await?;
-        self.mode = ServerMode::Background;
-        self.attached.store(true, Ordering::SeqCst);
-        let health = probe_db_mcp(record.port)
+        // Validate before changing anything: a failed attempt must leave the current state alone.
+        let (_, version) = probe_db_mcp(record.port)
             .await
             .filter(|(pid, _)| *pid == record.pid)
             .ok_or_else(|| "Background server is no longer available".to_owned())?;
+        // Never attach to a backend from another build: the UI would run against old API code.
+        if version != env!("CARGO_PKG_VERSION") {
+            return Err(format!(
+                "Background server runs version {version}, expected {}",
+                env!("CARGO_PKG_VERSION")
+            ));
+        }
+        // Stop an embedded backend this app owns. Its state is replaced below without emitting
+        // "Stopped", so the UI keeps its loading state until the attach completes.
+        if self.child.lock().await.is_some() {
+            self.stop_inner(false).await?;
+        }
+        self.mode = ServerMode::Background;
+        self.attached.store(true, Ordering::SeqCst);
         *self.info.lock().await = make_server_info(
             record.port,
             record.session_token.clone(),
             ServerState::Healthy,
             None,
-            Some(health.1),
+            Some(version),
             0,
             ServerMode::Background,
             true,
@@ -701,9 +713,10 @@ impl Supervisor {
                     .await;
                 }
                 if let Ok(Some(record)) = read_server_record(&server_file) {
-                    if let Some((pid, version)) = probe_db_mcp(record.port)
-                        .await
-                        .filter(|(pid, _)| *pid == record.pid)
+                    if let Some((pid, version)) =
+                        probe_db_mcp(record.port).await.filter(|(pid, version)| {
+                            *pid == record.pid && version.as_str() == env!("CARGO_PKG_VERSION")
+                        })
                     {
                         *info.lock().await = make_server_info(
                             record.port,
@@ -740,6 +753,19 @@ impl Supervisor {
         let info = self.info().await;
         let _ = self.app.emit("server://state", info.clone());
         tray::update_status(&self.app, &info);
+    }
+
+    /// Keeps a message on a healthy server, for example when the background server fell back to
+    /// the embedded backend. Ignored unless the server is healthy, so it never hides a failure.
+    pub async fn set_notice(&self, message: String) {
+        {
+            let mut info = self.info.lock().await;
+            if info.state != ServerState::Healthy {
+                return;
+            }
+            info.last_error = Some(message);
+        }
+        self.emit().await;
     }
 }
 
@@ -899,7 +925,7 @@ fn random_token() -> Result<String, String> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-async fn probe_db_mcp(port: u16) -> Option<(u32, String)> {
+pub(crate) async fn probe_db_mcp(port: u16) -> Option<(u32, String)> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_millis(500))
         .build()
@@ -922,7 +948,7 @@ async fn probe_db_mcp(port: u16) -> Option<(u32, String)> {
     ))
 }
 
-fn is_port_bound(port: u16) -> bool {
+pub(crate) fn is_port_bound(port: u16) -> bool {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     TcpStream::connect_timeout(&address, Duration::from_millis(150)).is_ok()
 }
@@ -936,6 +962,34 @@ pub fn read_server_record(path: &Path) -> Result<Option<ServerRecord>, String> {
     let record: ServerRecord = serde_json::from_slice(&content)
         .map_err(|error| format!("Background server record is invalid: {error}"))?;
     Ok(Some(record))
+}
+
+/// What a backend that might be recorded in server.json currently is.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RecordStatus {
+    /// The recorded pid answers health checks and runs this app's version.
+    Current,
+    /// The recorded pid answers, but runs another version (typically the pre-update build).
+    Outdated(String),
+    /// The recorded pid does not answer health checks as a DB MCP backend.
+    Gone,
+}
+
+pub fn classify_record(
+    record_pid: u32,
+    probe: Option<(u32, String)>,
+    current_version: &str,
+) -> RecordStatus {
+    match probe.filter(|(pid, _)| *pid == record_pid) {
+        None => RecordStatus::Gone,
+        Some((_, version)) if version == current_version => RecordStatus::Current,
+        Some((_, version)) => RecordStatus::Outdated(version),
+    }
+}
+
+pub async fn record_status(record: &ServerRecord) -> RecordStatus {
+    let probe = probe_db_mcp(record.port).await;
+    classify_record(record.pid, probe, env!("CARGO_PKG_VERSION"))
 }
 
 fn write_server_record(path: &Path, record: &ServerRecord) -> Result<(), String> {
@@ -1252,5 +1306,33 @@ mod tests {
             );
         }
         fs::remove_file(path).expect("remove record");
+    }
+}
+
+#[cfg(test)]
+mod record_status_tests {
+    use super::{classify_record, RecordStatus};
+
+    #[test]
+    fn matching_pid_and_version_is_current() {
+        let status = classify_record(7, Some((7, "0.1.4".to_owned())), "0.1.4");
+        assert_eq!(status, RecordStatus::Current);
+    }
+
+    #[test]
+    fn matching_pid_with_older_version_is_outdated() {
+        let status = classify_record(7, Some((7, "0.1.3".to_owned())), "0.1.4");
+        assert_eq!(status, RecordStatus::Outdated("0.1.3".to_owned()));
+    }
+
+    #[test]
+    fn different_pid_is_gone_even_if_version_matches() {
+        let status = classify_record(7, Some((8, "0.1.4".to_owned())), "0.1.4");
+        assert_eq!(status, RecordStatus::Gone);
+    }
+
+    #[test]
+    fn no_answer_is_gone() {
+        assert_eq!(classify_record(7, None, "0.1.4"), RecordStatus::Gone);
     }
 }

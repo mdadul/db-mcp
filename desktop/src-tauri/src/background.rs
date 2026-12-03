@@ -109,7 +109,7 @@ pub fn acquire_server_lock(app_data_dir: &Path) -> Result<PathBuf, String> {
     Err("Could not acquire the background server lock".to_owned())
 }
 
-fn process_is_running(pid: u32) -> bool {
+pub fn process_is_running(pid: u32) -> bool {
     #[cfg(unix)]
     {
         Command::new("kill")
@@ -123,6 +123,30 @@ fn process_is_running(pid: u32) -> bool {
             .args(["/FI", &format!("PID eq {pid}")])
             .output()
             .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains(&pid.to_string()))
+    }
+}
+
+/// Asks a background server process to exit. The server handles SIGTERM as a clean shutdown.
+/// Used when the service manager no longer owns the process (for example, after bootout).
+pub fn terminate(pid: u32) -> Result<(), String> {
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("taskkill");
+        command.args(["/PID", &pid.to_string(), "/F"]);
+        command
+    } else {
+        let mut command = Command::new("kill");
+        command.args(["-TERM", &pid.to_string()]);
+        command
+    };
+    let status = command
+        .status()
+        .map_err(|error| format!("Could not stop background server process {pid}: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Could not stop background server process {pid} ({status})"
+        ))
     }
 }
 
@@ -351,10 +375,15 @@ pub fn start() -> Result<(), String> {
     }
 }
 
+/// Stops the background service. Succeeds when it is not loaded, so callers can use this as
+/// "make sure nothing is running" without first checking launchd.
 pub fn stop() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let uid = current_uid()?;
+        if !running() {
+            return Ok(());
+        }
         run_command(
             "launchctl",
             &["bootout", &format!("gui/{uid}/{LABEL}")],
@@ -371,11 +400,11 @@ pub fn stop() -> Result<(), String> {
     }
     #[cfg(target_os = "windows")]
     {
-        run_command(
-            "schtasks",
-            &["/End", "/TN", TASK_NAME],
-            "Could not stop background server",
-        )
+        // /End fails when the task is not running, which is the state we want.
+        let _ = Command::new("schtasks")
+            .args(["/End", "/TN", TASK_NAME])
+            .status();
+        Ok(())
     }
 }
 

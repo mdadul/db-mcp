@@ -1,6 +1,7 @@
 mod ai_clients;
 mod background;
 mod commands;
+mod launch;
 mod secrets;
 mod settings;
 mod supervisor;
@@ -15,7 +16,7 @@ use std::{
 };
 
 use log::error;
-use tauri::{Emitter, Manager, RunEvent};
+use tauri::{Manager, RunEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::Mutex;
 
@@ -77,6 +78,7 @@ pub fn run() {
         .plugin(updater_plugin())
         .manage(Arc::new(Mutex::new(None::<supervisor::Supervisor>)))
         .manage(Arc::clone(&shutdown_requested))
+        .manage(launch::Lifecycle::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_server_info,
             commands::restart_server,
@@ -100,6 +102,7 @@ pub fn run() {
             commands::stop_background_server,
             commands::prepare_app_update,
             commands::resume_app_after_update,
+            commands::report_update_event,
         ])
         .setup(move |app| {
             let settings_path = app.path().app_config_dir()?.join("settings.json");
@@ -107,7 +110,6 @@ pub fn run() {
             app.manage(settings);
 
             let settings = app.state::<settings::SettingsStore>().get();
-            let server_port = settings.port;
             let hidden = settings.start_hidden && std::env::args().any(|arg| arg == "--hidden");
             if !hidden {
                 if let Some(window) = app.get_webview_window("main") {
@@ -127,63 +129,11 @@ pub fn run() {
                     std::io::Error::other("Backend supervisor state is busy during setup")
                 })?
                 .replace(supervisor);
-            let app_data_dir = app.path().app_data_dir()?;
-            if let Ok(Some(record)) =
-                supervisor::read_server_record(&app_data_dir.join("server.json"))
-            {
-                    // The record is trusted only after the health endpoint reports the same process id.
-                let state = Arc::clone(&supervisor_state);
-                let app_handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Some(supervisor) = state.lock().await.as_mut() {
-                        if let Err(error) = supervisor.attach(record).await {
-                            log::warn!("Could not attach to background server: {error}");
-                            if let Err(start_error) = supervisor.start(server_port).await {
-                                log::error!("Could not start embedded backend after stale background record: {start_error}");
-                            }
-                            let info = supervisor.info().await;
-                            let _ = app_handle.emit("server://state", info);
-                        }
-                    }
-                });
-            } else if settings.background_server {
-                if background::start().is_ok() {
-                    let state = Arc::clone(&supervisor_state);
-                    let app_handle = app.handle().clone();
-                    let record_path = app_data_dir.join("server.json");
-                    tauri::async_runtime::spawn(async move {
-                        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
-                        loop {
-                            if let Ok(Some(record)) = supervisor::read_server_record(&record_path) {
-                                let mut supervisor_guard = state.lock().await;
-                                if let Some(supervisor) = supervisor_guard.as_mut() {
-                                    if supervisor.attach(record).await.is_ok() {
-                                        let info = supervisor.info().await;
-                                        let _ = app_handle.emit("server://state", info);
-                                        return;
-                                    }
-                                }
-                            }
-                            if tokio::time::Instant::now() >= deadline {
-                                break;
-                            }
-                            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                        }
-                        let mut supervisor_guard = state.lock().await;
-                        if let Some(supervisor) = supervisor_guard.as_mut() {
-                            if let Err(error) = supervisor.start(server_port).await {
-                                log::error!("Could not start backend: {error}");
-                            }
-                            let info = supervisor.info().await;
-                            let _ = app_handle.emit("server://state", info);
-                        }
-                    });
-                } else {
-                    start_embedded(&supervisor_state, server_port, app.handle().clone());
-                }
-            } else {
-                start_embedded(&supervisor_state, server_port, app.handle().clone());
-            }
+            let launch_app = app.handle().clone();
+            let launch_state = Arc::clone(&supervisor_state);
+            tauri::async_runtime::spawn(async move {
+                launch::start_backend(launch_app, launch_state).await;
+            });
             Ok(())
         })
         .on_window_event(move |window, event| {
@@ -196,7 +146,12 @@ pub fn run() {
                 };
                 let settings = settings.get();
                 let background_attached = settings.background_server
-                    || window.app_handle().path().app_data_dir().ok().is_some_and(|path| path.join("server.json").exists());
+                    || window
+                        .app_handle()
+                        .path()
+                        .app_data_dir()
+                        .ok()
+                        .is_some_and(|path| path.join("server.json").exists());
                 if background_attached && !settings.close_to_tray {
                     api.prevent_close();
                     let app = window.app_handle().clone();
@@ -344,26 +299,6 @@ fn run_background_server(context: tauri::Context<tauri::Wry>) {
 }
 
 struct BackgroundServerLock(std::path::PathBuf);
-
-fn start_embedded(
-    state: &Arc<Mutex<Option<supervisor::Supervisor>>>,
-    port: u16,
-    app: tauri::AppHandle,
-) {
-    let state = Arc::clone(state);
-    tauri::async_runtime::spawn(async move {
-        let mut supervisor_guard = state.lock().await;
-        let Some(supervisor) = supervisor_guard.as_mut() else {
-            error!("Backend supervisor state was unexpectedly empty");
-            return;
-        };
-        if let Err(start_error) = supervisor.start(port).await {
-            error!("Could not start backend: {start_error}");
-        }
-        let info = supervisor.info().await;
-        let _ = app.emit("server://state", info);
-    });
-}
 
 fn updater_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry, tauri_plugin_updater::Config> {
     tauri_plugin_updater::Builder::new().build()

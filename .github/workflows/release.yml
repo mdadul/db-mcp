@@ -5,6 +5,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload installers and create the draft release. Off builds only, to test the pipeline."
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -13,15 +18,16 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+# Every job that touches the release uses this condition: tag pushes always publish, manual runs
+# publish only when `publish` is ticked.
 jobs:
   build:
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      # All targets upload to the same draft release and latest.json asset.
-      # Serialize uploads so matrix jobs cannot race on shared release assets.
-      max-parallel: 1
+      # Targets build in parallel. Each one uploads only its own files, and only the publish job
+      # writes latest.json, so the jobs never write the same asset.
       matrix:
         include:
           - os: macos-15
@@ -42,6 +48,18 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 26
+
+      - name: Read app version
+        id: version
+        shell: bash
+        run: |
+          version="$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")"
+          tag="v${version}"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match the app version $tag" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -120,18 +138,78 @@ jobs:
       # TODO: Windows code signing (Authenticode, e.g. signtool or Azure
       # Trusted Signing). Add the certificate secrets and a signing step here.
 
-      - name: Build and publish draft release
-        uses: tauri-apps/tauri-action@v0
+      - name: Build installers
+        shell: bash
+        working-directory: desktop/src-tauri
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # No Apple Developer ID yet: ad-hoc sign ("-") so the macOS bundle is sealed.
           # Notarization is skipped without APPLE_ID. A real identity from secrets takes over.
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
+        # Calls the Tauri CLI directly. tauri-action serialised the matrix because each job wrote
+        # the shared latest.json; this job only builds.
+        run: node ../../node_modules/@tauri-apps/cli/tauri.js build --target ${{ matrix.target }}
+
+      - name: Stage installers
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          bash scripts/release/stage-installers.sh \
+            "desktop/src-tauri/target/$TARGET/release/bundle" "$TARGET" staged
+          ls -la staged
+
+      - name: Create draft release
+        if: github.event_name == 'push' || inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          # Several jobs may race to create the release. The loser finds it already exists.
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+            --title "DB MCP $TAG" --generate-notes 2>/dev/null \
+            || gh release view "$TAG" > /dev/null
+
+      - name: Upload installers to the draft release
+        if: github.event_name == 'push' || inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: gh release upload "$TAG" staged/* --clobber
+
+  publish:
+    name: Write latest.json and publish draft
+    needs: build
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@v4
         with:
-          projectPath: desktop/src-tauri
-          args: --target ${{ matrix.target }}
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
-          releaseName: "DB MCP v__VERSION__"
-          generateReleaseNotes: true
-          releaseDraft: true
-          prerelease: false
+          node-version: 26
+
+      - name: Read app version
+        id: version
+        shell: bash
+        run: |
+          version="$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: Write latest.json from the signed installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p sigs
+          gh release download "$TAG" --pattern '*.sig' --dir sigs
+          node scripts/release/write-updater-manifest.mjs \
+            --version "$VERSION" --tag "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --sig-dir sigs --notes "docs/releases/$TAG.md" --out latest.json
+          gh release upload "$TAG" latest.json --clobber
