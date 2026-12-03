@@ -110,4 +110,3 @@ export async function initDownloads() {
   applyRelease(release);
   if (platform) applyPrimary(platform, primaryAsset(platform, arch));
 }
-
