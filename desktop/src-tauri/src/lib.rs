@@ -146,7 +146,12 @@ pub fn run() {
                 };
                 let settings = settings.get();
                 let background_attached = settings.background_server
-                    || window.app_handle().path().app_data_dir().ok().is_some_and(|path| path.join("server.json").exists());
+                    || window
+                        .app_handle()
+                        .path()
+                        .app_data_dir()
+                        .ok()
+                        .is_some_and(|path| path.join("server.json").exists());
                 if background_attached && !settings.close_to_tray {
                     api.prevent_close();
                     let app = window.app_handle().clone();
