@@ -1,6 +1,6 @@
 export const REPO = "https://github.com/mdadul/db-mcp";
 export const RELEASES = `${REPO}/releases/latest`;
-export const INSTALL = "/install";
+export const INSTALL = "/install/";
 export const ISSUES = `${REPO}/issues`;
 export const MCP_URL = "http://127.0.0.1:4080/mcp";
 
@@ -12,14 +12,28 @@ export const databases = [
   { name: "MongoDB", img: "/mongodb.svg", note: "Atlas · self-hosted · DocumentDB" },
 ];
 
+/** Brand marks in /public/ai-clients, keyed by client id (the same ids as setupTabs). */
+export const CLIENT_MARKS: Record<string, string> = {
+  "claude-code": "/ai-clients/claude-code.svg",
+  "claude-desktop": "/ai-clients/claude.svg",
+  cursor: "/ai-clients/cursor.svg",
+  vscode: "/ai-clients/vscode.svg",
+  windsurf: "/ai-clients/windsurf.svg",
+  "lm-studio": "/ai-clients/lmstudio.svg",
+  opencode: "/ai-clients/opencode.svg",
+};
+
+/** Single-colour marks (black on paper). They are inverted in dark mode so they stay visible. */
+export const MONO_CLIENT_MARKS = new Set(["cursor", "windsurf", "lm-studio", "opencode"]);
+
 export const clients = [
-  "Claude Code",
-  "Claude Desktop",
-  "Cursor",
-  "VS Code",
-  "Windsurf",
-  "LM Studio",
-  "OpenCode",
+  { id: "claude-code", name: "Claude Code" },
+  { id: "claude-desktop", name: "Claude Desktop" },
+  { id: "cursor", name: "Cursor" },
+  { id: "vscode", name: "VS Code" },
+  { id: "windsurf", name: "Windsurf" },
+  { id: "lm-studio", name: "LM Studio" },
+  { id: "opencode", name: "OpenCode" },
 ];
 
 export const tools = [

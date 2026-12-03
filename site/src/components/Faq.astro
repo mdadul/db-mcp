@@ -3,41 +3,62 @@ import { faqs } from "../data/site";
 ---
 
 <section class="section" id="faq">
-  <div class="container narrow">
-    <div class="section-head reveal">
-      <span class="kicker">FAQ</span>
-      <h2>Questions, answered</h2>
-    </div>
-    <div class="list">
-      {faqs.map((f, i) => (
-        <details class="reveal" open={i === 0}>
-          <summary>
-            <span>{f.q}</span>
-            <span class="plus" aria-hidden="true" />
-          </summary>
-          <div class="answer">
-            <p>{f.a}</p>
-            {f.steps && (
-              <ol>
-                {f.steps.map((step) => (
-                  <li>{step}</li>
-                ))}
-              </ol>
-            )}
-            {f.link && <a href={f.link.href}>{f.link.label}</a>}
-          </div>
-        </details>
-      ))}
+  <div class="container">
+    <div class="faq-grid">
+      <div class="faq-head reveal">
+        <span class="kicker">FAQ</span>
+        <h2>
+          Questions, <span class="grad-text">answered</span>
+        </h2>
+      </div>
+      <div class="list">
+        {faqs.map((f, i) => (
+          <details class="reveal" open={i === 0}>
+            <summary>
+              <span class="q">{f.q}</span>
+              <span class="plus" aria-hidden="true"></span>
+            </summary>
+            <div class="answer">
+              <p>{f.a}</p>
+              {f.steps && (
+                <ol>
+                  {f.steps.map((step) => (
+                    <li>{step}</li>
+                  ))}
+                </ol>
+              )}
+              {f.link && (
+                <a class="more" href={f.link.href}>
+                  {f.link.label} →
+                </a>
+              )}
+            </div>
+          </details>
+        ))}
+      </div>
     </div>
   </div>
 </section>
 
 <style>
-  .narrow {
-    max-width: 800px;
+  .faq-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    gap: 80px;
+    align-items: start;
+  }
+  .faq-head {
+    position: sticky;
+    top: 110px;
+  }
+  .faq-head h2 {
+    margin-top: 24px;
+    font-size: clamp(40px, 4.8vw, 64px);
+    line-height: 1.02;
+    letter-spacing: -0.02em;
   }
   .list {
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--line-strong);
   }
   details {
     border-bottom: 1px solid var(--line);
@@ -47,18 +68,23 @@ import { faqs } from "../data/site";
     align-items: center;
     justify-content: space-between;
     gap: 24px;
-    padding: 22px 4px;
-    cursor: pointer;
+    padding: 26px 0;
     list-style: none;
-    font-size: 17px;
-    font-weight: 600;
-    transition: color 0.15s ease;
+    cursor: pointer;
   }
   summary::-webkit-details-marker {
     display: none;
   }
-  summary:hover {
-    color: var(--cyan);
+  summary:hover .q {
+    color: var(--accent);
+  }
+  .q {
+    font-family: var(--serif);
+    font-size: 26px;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--fg);
+    transition: color 0.15s ease;
   }
   .plus {
     position: relative;
@@ -71,12 +97,11 @@ import { faqs } from "../data/site";
     content: "";
     position: absolute;
     left: 0;
-    top: 6px;
-    width: 14px;
-    height: 2px;
-    border-radius: 2px;
-    background: currentColor;
-    transition: transform 0.25s ease;
+    right: 0;
+    top: 50%;
+    height: 1.5px;
+    background: var(--fg);
+    transition: transform 0.2s ease;
   }
   .plus::after {
     transform: rotate(90deg);
@@ -85,31 +110,46 @@ import { faqs } from "../data/site";
     transform: rotate(0deg);
   }
   .answer {
-    padding: 0 40px 24px 4px;
+    max-width: 640px;
+    padding: 0 0 30px;
+  }
+  .answer p {
+    font-size: 16.5px;
     color: var(--fg-2);
-    font-size: 16px;
   }
-  p {
-    margin: 0;
-  }
-  ol {
-    margin: 12px 0;
+  .answer ol {
+    margin: 18px 0 0;
     padding-left: 22px;
+    color: var(--fg-2);
   }
-  li + li {
-    margin-top: 6px;
+  .answer li + li {
+    margin-top: 8px;
   }
-  .answer a {
-    color: var(--cyan);
+  .more {
+    display: inline-block;
+    margin-top: 18px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--accent);
     text-decoration: underline;
-    text-underline-offset: 3px;
+    text-decoration-color: rgba(180, 66, 26, 0.35);
+    text-underline-offset: 4px;
   }
-  .answer a:hover {
-    color: var(--fg);
+  .more:hover {
+    text-decoration-color: currentColor;
   }
-  @media (max-width: 640px) {
-    .answer {
-      padding-right: 4px;
+  @media (max-width: 960px) {
+    .faq-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 40px;
+    }
+    .faq-head {
+      position: static;
+    }
+  }
+  @media (max-width: 720px) {
+    .q {
+      font-size: 22px;
     }
   }
 </style>

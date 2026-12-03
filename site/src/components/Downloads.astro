@@ -5,13 +5,13 @@ import { assetHref, platforms } from "../data/downloads";
 import { getBuildRelease } from "../data/latestRelease";
 
 interface Props {
-  /** Cards only, without the section heading. Used inside the install guide. */
+  /** Columns only, without the section heading. Used inside the install guide. */
   compact?: boolean;
 }
 const { compact = false } = Astro.props;
 
 const release = await getBuildRelease();
-const icons = { macos: "apple", windows: "windows", linux: "terminal" } as const;
+const icons = { macos: "apple", windows: "windows", linux: "linux" } as const;
 ---
 
 <section class:list={["downloads", { section: !compact, compact }]} id="download">
@@ -19,17 +19,19 @@ const icons = { macos: "apple", windows: "windows", linux: "terminal" } as const
     {!compact && (
       <div class="section-head reveal">
         <span class="kicker">Download</span>
-        <h2>Get DB MCP for your computer</h2>
+        <h2>
+          Get DB MCP <span class="grad-text">for your computer.</span>
+        </h2>
         <p>Free and open source. Pick your platform and the installer downloads directly.</p>
       </div>
     )}
 
     <div class="grid">
       {platforms.map((p) => (
-        <article class="card reveal" data-platform={p.platform}>
+        <article class="col reveal" data-platform={p.platform}>
           <header>
             <span class="logo">
-              <Icon name={icons[p.platform]} size={22} />
+              <Icon name={icons[p.platform]} size={20} />
             </span>
             <div>
               <h3>{p.name}</h3>
@@ -67,33 +69,37 @@ const icons = { macos: "apple", windows: "windows", linux: "terminal" } as const
 </section>
 
 <style>
-  .compact {
-    margin-top: 8px;
-  }
   .grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
+    border-top: 1px solid var(--line-strong);
   }
-  .card {
+  .col {
     display: flex;
     flex-direction: column;
-    gap: 18px;
-    padding: 22px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--card);
-    transition:
-      border-color 0.2s ease,
-      box-shadow 0.2s ease;
+    gap: 22px;
+    padding: 30px 28px 32px 0;
+    border-bottom: 1px solid var(--line);
   }
-  .card:global(.current) {
-    border-color: rgba(34, 211, 238, 0.45);
-    box-shadow: 0 20px 60px -30px rgba(34, 211, 238, 0.45);
+  .col + .col {
+    padding-left: 28px;
+    border-left: 1px solid var(--line);
+  }
+  .col:global(.current) {
+    position: relative;
+  }
+  .col:global(.current)::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -1px;
+    height: 3px;
+    background: var(--accent);
   }
   header {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 14px;
   }
   header > div {
@@ -102,62 +108,55 @@ const icons = { macos: "apple", windows: "windows", linux: "terminal" } as const
   }
   .logo {
     display: grid;
+    flex: none;
     place-items: center;
-    width: 44px;
-    height: 44px;
-    border-radius: 11px;
+    width: 42px;
+    height: 42px;
     border: 1px solid var(--line-strong);
-    background: rgba(255, 255, 255, 0.04);
+    border-radius: 50%;
     color: var(--fg);
   }
   h3 {
-    margin: 0;
-    font-size: 19px;
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: 30px;
+    line-height: 1;
     letter-spacing: -0.01em;
   }
   header p {
-    margin: 0;
-    color: var(--mut);
+    margin-top: 6px;
     font-size: 13px;
+    color: var(--mut);
   }
   .badge {
     display: none;
-    padding: 3px 10px;
+    padding: 4px 9px;
     border-radius: 999px;
-    background: rgba(34, 211, 238, 0.12);
-    color: var(--cyan);
-    font-size: 12px;
-    font-weight: 600;
+    background: var(--accent);
+    color: #fff;
+    font: 500 11px/1 var(--mono);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     white-space: nowrap;
   }
-  .card:global(.current) .badge {
+  .col:global(.current) .badge {
     display: inline-block;
   }
   ul {
-    list-style: none;
+    display: grid;
+    gap: 0;
     margin: 0;
     padding: 0;
-    display: grid;
-    gap: 8px;
+    list-style: none;
   }
   .option {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 11px 14px;
-    border: 1px solid var(--line-strong);
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.03);
-    transition:
-      background 0.15s ease,
-      border-color 0.15s ease,
-      transform 0.15s ease;
-  }
-  .option:hover {
-    background: rgba(255, 255, 255, 0.07);
-    border-color: rgba(34, 211, 238, 0.45);
-    transform: translateY(-1px);
+    padding: 14px 0;
+    border-top: 1px solid var(--line);
+    transition: color 0.15s ease;
   }
   .option > span {
     display: grid;
@@ -166,44 +165,67 @@ const icons = { macos: "apple", windows: "windows", linux: "terminal" } as const
   .option b {
     font-size: 15px;
     font-weight: 600;
+    color: var(--fg);
   }
   .option small {
-    color: var(--mut);
     font-size: 12.5px;
+    color: var(--mut);
   }
   .option :global(svg) {
     flex: none;
-    color: var(--cyan);
+    color: var(--mut);
+    transition:
+      color 0.15s ease,
+      transform 0.15s ease;
+  }
+  .option:hover b {
+    color: var(--accent);
+  }
+  .option:hover :global(svg) {
+    color: var(--accent);
+    transform: translateY(2px);
   }
   .meta {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
     gap: 8px 24px;
     margin: 28px 0 0;
-    color: var(--mut);
     font-size: 14px;
+    color: var(--mut);
   }
   .compact .meta {
-    justify-content: flex-start;
-    margin-top: 16px;
+    margin-top: 20px;
   }
   .meta b {
-    color: var(--fg);
     font-family: var(--mono);
     font-weight: 500;
+    color: var(--fg);
   }
   .meta a {
     color: var(--fg-2);
     text-decoration: underline;
-    text-underline-offset: 3px;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 4px;
   }
   .meta a:hover {
-    color: var(--fg);
+    color: var(--accent);
+  }
+  .compact .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .compact .col,
+  .compact .col + .col {
+    padding-left: 0;
+    border-left: 0;
   }
   @media (max-width: 900px) {
     .grid {
       grid-template-columns: minmax(0, 1fr);
+    }
+    .col,
+    .col + .col {
+      padding-left: 0;
+      border-left: 0;
     }
   }
 </style>

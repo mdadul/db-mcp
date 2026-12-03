@@ -13,12 +13,40 @@ import OpenSource from "../components/OpenSource.astro";
 import Faq from "../components/Faq.astro";
 import Downloads from "../components/Downloads.astro";
 import Footer from "../components/Footer.astro";
+import { faqs, REPO } from "../data/site";
+
+const softwareJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "DB MCP",
+  applicationCategory: "DeveloperApplication",
+  operatingSystem: "macOS, Windows, Linux",
+  description:
+    "Desktop app that gives AI coding agents read-only, encrypted access to PostgreSQL, MySQL, SQLite, Redshift and MongoDB through MCP.",
+  url: "https://dbmcp.mdadul.dev/",
+  downloadUrl: "https://dbmcp.mdadul.dev/install/",
+  sameAs: [REPO],
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqs.map((f) => ({
+    "@type": "Question",
+    name: f.q,
+    acceptedAnswer: { "@type": "Answer", text: f.a },
+  })),
+};
 ---
 
 <Base
-  title="DB MCP · Read-only database access for AI coding agents"
-  description="Free, open-source desktop app that gives Claude, Cursor, VS Code and any MCP client safe, read-only access to PostgreSQL, MySQL, SQLite, Redshift and MongoDB. Local and encrypted."
+  title="DB MCP · Read-only database MCP server for AI coding agents"
+  description="Free desktop app with read-only MCP access to PostgreSQL, MySQL, SQLite, Redshift and MongoDB for Claude, Cursor and VS Code. Local, encrypted, masked."
 >
+  <Fragment slot="head">
+    <script type="application/ld+json" set:html={JSON.stringify(softwareJsonLd)} />
+    <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
+  </Fragment>
   <Nav />
   <main>
     <Hero />
@@ -38,21 +66,6 @@ import Footer from "../components/Footer.astro";
 
 <script>
   import { REPO } from "../data/site";
-
-  // Sticky nav background once the page scrolls.
-  const nav = document.querySelector<HTMLElement>("[data-nav]");
-  const onScroll = () => nav?.classList.toggle("scrolled", window.scrollY > 8);
-  onScroll();
-  window.addEventListener("scroll", onScroll, { passive: true });
-
-  // Spotlight that follows the pointer on feature cards.
-  document.querySelectorAll<HTMLElement>(".bento > .card").forEach((card) => {
-    card.addEventListener("pointermove", (e) => {
-      const r = card.getBoundingClientRect();
-      card.style.setProperty("--mx", `${e.clientX - r.left}px`);
-      card.style.setProperty("--my", `${e.clientY - r.top}px`);
-    });
-  });
 
   // Tabs with arrow-key navigation.
   document.querySelectorAll<HTMLElement>("[data-tabs]").forEach((root) => {

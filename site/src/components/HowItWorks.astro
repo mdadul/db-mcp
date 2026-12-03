@@ -1,6 +1,7 @@
 ---
 import Icon from "./Icon.astro";
-import { databases } from "../data/site";
+import { CLIENT_MARKS, databases } from "../data/site";
+import ClientMark from "./ClientMark.astro";
 
 const steps = [
   {
@@ -25,61 +26,75 @@ const steps = [
   <div class="container">
     <div class="section-head reveal">
       <span class="kicker">How it works</span>
-      <h2>A secure bridge on your own machine</h2>
+      <h2>
+        A secure bridge on <span class="grad-text">your own machine</span>
+      </h2>
       <p>
         DB MCP sits between your AI tools and your databases. Nothing in the middle but localhost.
       </p>
     </div>
 
-    <div
+    <figure
       class="diagram reveal"
       aria-label="AI clients connect to DB MCP on localhost, which connects to your databases"
     >
-      <div class="machine">
-        <span class="machine-label">
-          <Icon name="laptop" size={14} /> Your computer
-        </span>
-
-        <div class="node clients">
-          <span class="node-title">AI clients</span>
-          <ul>
-            <li>Claude Code</li>
-            <li>Cursor</li>
-            <li>VS Code</li>
-            <li>Windsurf</li>
-            <li>OpenCode</li>
-          </ul>
-        </div>
-
-        <div class="link">
-          <span class="wire">
-            <i></i>
-          </span>
-          <span class="wire-label mono">
-            MCP over HTTP
-            <br />
-            127.0.0.1:4080
-          </span>
-        </div>
-
-        <div class="node core">
-          <img src="/icon.svg" alt="" width="44" height="44" />
-          <b>DB MCP</b>
-          <ul class="guards">
-            <li>
-              <Icon name="shield" size={14} /> Read-only guard
-            </li>
-            <li>
-              <Icon name="key" size={14} /> Keychain vault
-            </li>
-            <li>
-              <Icon name="globe" size={14} /> Host &amp; Origin checks
-            </li>
-          </ul>
-        </div>
+      <div class="node clients">
+        <span class="node-title">AI clients</span>
+        <ul>
+          <li>
+            <ClientMark src={CLIENT_MARKS["claude-code"]} size={16} />
+            Claude Code
+          </li>
+          <li>
+            <ClientMark src={CLIENT_MARKS.cursor} size={16} mono />
+            Cursor
+          </li>
+          <li>
+            <ClientMark src={CLIENT_MARKS.vscode} size={16} />
+            VS Code
+          </li>
+          <li>
+            <ClientMark src={CLIENT_MARKS.windsurf} size={16} mono />
+            Windsurf
+          </li>
+          <li>
+            <ClientMark src={CLIENT_MARKS.opencode} size={16} mono />
+            OpenCode
+          </li>
+        </ul>
       </div>
 
-      <div class="link out">
+      <div class="link">
+        <span class="wire">
+          <i></i>
+        </span>
+        <span class="wire-label mono">
+          MCP over HTTP
+          <br />
+          127.0.0.1:4080
+        </span>
+      </div>
+
+      <div class="node core">
+        <span class="node-title">
+          <Icon name="laptop" size={13} /> DB MCP · your computer
+        </span>
+        <img src="/icon.svg" alt="" width="40" height="40" />
+        <b>DB MCP</b>
+        <ul class="guards">
+          <li>
+            <Icon name="shield" size={14} /> Read-only guard
+          </li>
+          <li>
+            <Icon name="key" size={14} /> Keychain vault
+          </li>
+          <li>
+            <Icon name="globe" size={14} /> Host &amp; Origin checks
+          </li>
+        </ul>
+      </div>
+
+      <div class="link">
         <span class="wire">
           <i></i>
         </span>
@@ -97,12 +112,12 @@ const steps = [
           ))}
         </ul>
       </div>
-    </div>
+    </figure>
 
     <ol class="steps">
       {steps.map((s) => (
-        <li class="reveal">
-          <span class="n mono">{s.n}</span>
+        <li class="step reveal">
+          <span class="n">{s.n}</span>
           <h3>{s.t}</h3>
           <p>{s.d}</p>
         </li>
@@ -113,239 +128,245 @@ const steps = [
 
 <style>
   .diagram {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1.05fr) 150px minmax(0, 1fr);
     align-items: stretch;
     gap: 0;
-    padding: 8px;
-  }
-  .machine {
-    position: relative;
-    flex: 2;
-    display: flex;
-    align-items: center;
-    gap: 0;
-    padding: 40px 24px 24px;
-    border: 1px dashed rgba(34, 211, 238, 0.35);
-    border-radius: 20px;
-    background: rgba(34, 211, 238, 0.025);
-  }
-  .machine-label {
-    position: absolute;
-    top: -12px;
-    left: 20px;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 2px 10px;
-    border-radius: 999px;
-    background: var(--bg);
-    border: 1px solid rgba(34, 211, 238, 0.35);
-    color: var(--cyan);
-    font-size: 12px;
-    font-weight: 600;
+    margin: 0 0 120px;
   }
   .node {
-    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
     min-width: 0;
-    padding: 20px;
-    border-radius: 14px;
+    padding: 24px;
     border: 1px solid var(--line-strong);
-    background: var(--bg-2);
+    border-radius: 10px;
+    background: var(--card);
   }
   .node-title {
-    display: block;
-    margin-bottom: 12px;
-    color: var(--mut);
-    font-size: 12px;
-    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font: 500 11px/1.2 var(--mono);
+    letter-spacing: 0.08em;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    color: var(--mut);
   }
   .node ul {
-    list-style: none;
+    display: grid;
+    gap: 2px;
     margin: 0;
     padding: 0;
-    display: grid;
-    gap: 8px;
+    list-style: none;
   }
   .node li {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 10px;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.03);
-    font-size: 14px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 15px;
     color: var(--fg-2);
   }
-  .dbs li img {
+  .node li:last-child {
+    border-bottom: 0;
+  }
+  .node li img {
     width: 18px;
     height: 18px;
     object-fit: contain;
-    padding: 2px;
-    border-radius: 4px;
-    background: #fff;
   }
   .core {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    border-color: rgba(34, 211, 238, 0.4);
-    box-shadow:
-      0 0 60px -10px rgba(34, 211, 238, 0.35),
-      inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    background: var(--band);
+    border-color: var(--band);
+    color: var(--fg-2);
   }
-  .core b {
-    margin: 10px 0 14px;
-    font-size: 17px;
+  .core .node-title {
+    color: #a39d8e;
   }
-  .core .guards {
-    width: 100%;
+  .core img {
+    width: 40px;
+    height: 40px;
   }
-  .core .guards li {
-    text-align: left;
-    font-size: 13px;
-    color: var(--fg);
+  .core > b {
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: 34px;
+    line-height: 1;
+    color: #f3efe6;
   }
-  .core .guards :global(svg) {
-    color: var(--cyan);
-    flex: none;
+  .guards li {
+    border-bottom-color: rgba(255, 255, 255, 0.1);
+    font-size: 14px;
+    color: #d3cdbf;
   }
+  .guards :global(svg) {
+    color: #f6b89a;
+  }
+
   .link {
-    position: relative;
-    flex: 0 0 132px;
-    padding: 0 6px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 10px;
-  }
-  .link.out {
-    flex-basis: 110px;
-    align-self: center;
+    gap: 14px;
+    padding: 0 12px;
+    min-width: 0;
   }
   .wire {
     position: relative;
+    display: block;
     width: 100%;
-    height: 2px;
-    background: repeating-linear-gradient(
-      90deg,
-      rgba(34, 211, 238, 0.45) 0 6px,
-      transparent 6px 12px
-    );
-    overflow: hidden;
+    height: 1px;
+    background: var(--line-strong);
+  }
+  .wire::after {
+    content: "";
+    position: absolute;
+    right: -1px;
+    top: -4px;
+    border-left: 7px solid var(--line-strong);
+    border-top: 4.5px solid transparent;
+    border-bottom: 4.5px solid transparent;
   }
   .wire i {
     position: absolute;
-    top: -2px;
-    left: -20%;
-    width: 20%;
-    height: 6px;
-    border-radius: 3px;
-    background: linear-gradient(90deg, transparent, var(--cyan), transparent);
-    animation: flow 2.4s linear infinite;
+    top: -3px;
+    left: 0;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: flow 2.8s ease-in-out infinite;
+  }
+  .diagram > .link:nth-child(4) .wire i {
+    animation-delay: 1.4s;
   }
   @keyframes flow {
-    to {
-      left: 100%;
+    0% {
+      transform: translateX(0);
+      opacity: 0;
+    }
+    15%,
+    85% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateX(calc(150px - 14px));
+      opacity: 0;
     }
   }
   .wire-label {
-    font-size: 11px;
+    text-align: center;
+    font-size: 11.5px;
     line-height: 1.5;
     color: var(--mut);
-    text-align: center;
-  }
-  .node.dbs {
-    flex: 1;
-    align-self: center;
   }
 
   .steps {
-    list-style: none;
-    margin: 64px 0 0;
-    padding: 0;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 16px;
-    counter-reset: s;
-  }
-  .steps li {
-    padding: 24px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
     border-top: 1px solid var(--line-strong);
   }
+  .step {
+    padding: 28px 32px 0 0;
+  }
+  .step + .step {
+    padding-left: 32px;
+    border-left: 1px solid var(--line);
+  }
   .n {
-    color: var(--cyan);
-    font-size: 13px;
+    display: block;
+    font-family: var(--serif);
+    font-size: 64px;
+    line-height: 1;
+    color: var(--accent);
   }
-  .steps h3 {
-    margin: 10px 0 6px;
-    font-size: 18px;
+  .step h3 {
+    margin-top: 18px;
+    font-size: 19px;
   }
-  .steps p {
-    margin: 0;
+  .step p {
+    margin-top: 10px;
+    max-width: 320px;
+    font-size: 16px;
     color: var(--fg-2);
-    font-size: 15px;
   }
 
-  @media (max-width: 960px) {
-    .diagram,
-    .machine {
-      flex-direction: column;
+  @media (max-width: 1040px) {
+    .diagram {
+      grid-template-columns: minmax(0, 1fr) 110px minmax(0, 1fr) 110px minmax(0, 1fr);
     }
-    .machine {
-      width: 100%;
+  }
+  @media (max-width: 860px) {
+    .diagram {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+      margin-bottom: 88px;
     }
-    .node {
-      width: 100%;
-    }
-    .link,
-    .link.out {
-      flex-basis: 64px;
-      width: 2px;
+    .link {
+      flex-direction: row;
+      justify-content: flex-start;
+      gap: 14px;
+      min-height: 64px;
+      padding: 0 0 0 24px;
     }
     .wire {
-      width: 2px;
-      height: 100%;
-      min-height: 48px;
-      background: repeating-linear-gradient(
-        180deg,
-        rgba(34, 211, 238, 0.45) 0 6px,
-        transparent 6px 12px
-      );
+      width: 1px;
+      height: 56px;
+      flex: none;
+      background: var(--line-strong);
+    }
+    .wire::after {
+      right: -4px;
+      top: auto;
+      bottom: -1px;
+      border-left: 4.5px solid transparent;
+      border-right: 4.5px solid transparent;
+      border-top: 7px solid var(--line-strong);
+      border-bottom: 0;
     }
     .wire i {
-      display: none;
+      top: 0;
+      left: -3px;
+      animation-name: flow-down;
     }
     .wire-label {
-      position: absolute;
-      left: 16px;
-      width: max-content;
       text-align: left;
     }
     .steps {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .step,
+    .step + .step {
+      padding: 26px 0;
+      border-left: 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .step p {
+      max-width: none;
+    }
+    .n {
+      font-size: 48px;
     }
   }
-  @media (max-width: 640px) {
-    .diagram {
-      padding: 4px 0;
+  @keyframes flow-down {
+    0% {
+      transform: translateY(0);
+      opacity: 0;
     }
-    .machine {
-      padding: 34px 14px 16px;
-      border-radius: 16px;
+    15%,
+    85% {
+      opacity: 1;
     }
-    .node {
-      padding: 16px;
-    }
-    .steps {
-      margin-top: 40px;
-      gap: 8px;
-    }
-    .steps li {
-      padding: 20px 8px;
+    100% {
+      transform: translateY(calc(56px - 14px));
+      opacity: 0;
     }
   }
 </style>

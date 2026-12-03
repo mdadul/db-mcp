@@ -1,13 +1,16 @@
 ---
 import Icon from "./Icon.astro";
-import { setupTabs } from "../data/site";
+import { CLIENT_MARKS, MONO_CLIENT_MARKS, setupTabs } from "../data/site";
+import ClientMark from "./ClientMark.astro";
 ---
 
 <section class="section setup" id="setup">
   <div class="container split">
     <div class="copy reveal">
       <span class="kicker">Setup</span>
-      <h2>Connected in under a minute</h2>
+      <h2>
+        Connected in <span class="grad-text">under a minute</span>
+      </h2>
       <p>
         The <b>AI Clients</b> page in DB MCP writes these entries for you. Prefer to do it by hand?
         Copy the snippet for your tool and restart it.
@@ -36,6 +39,7 @@ import { setupTabs } from "../data/site";
             aria-selected={i === 0 ? "true" : "false"}
             tabindex={i === 0 ? 0 : -1}
           >
+            <ClientMark src={CLIENT_MARKS[t.id]} size={16} mono={MONO_CLIENT_MARKS.has(t.id)} />
             {t.label}
           </button>
         ))}
@@ -71,131 +75,159 @@ import { setupTabs } from "../data/site";
 <style>
   .split {
     display: grid;
-    grid-template-columns: 5fr 7fr;
-    gap: 56px;
-    align-items: center;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 80px;
+    align-items: start;
   }
-  h2 {
-    font-size: clamp(30px, 4vw, 42px);
-    line-height: 1.1;
-    letter-spacing: -0.03em;
-    margin: 0 0 16px;
+  .copy {
+    position: sticky;
+    top: 110px;
   }
-  .copy p {
-    color: var(--fg-2);
+  .copy h2 {
+    margin: 24px 0 22px;
+    font-size: clamp(40px, 4.8vw, 64px);
+    line-height: 1.02;
+    letter-spacing: -0.02em;
+  }
+  .copy > p {
+    max-width: 460px;
     font-size: 17px;
-    margin: 0 0 24px;
+    color: var(--fg-2);
   }
-  .copy b {
+  .copy > p b {
     color: var(--fg);
+    font-weight: 600;
   }
   .notes {
-    list-style: none;
-    margin: 0;
-    padding: 0;
     display: grid;
-    gap: 10px;
-    color: var(--fg-2);
-    font-size: 15px;
+    gap: 0;
+    margin: 36px 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line);
   }
   .notes li {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 15px;
+    color: var(--fg-2);
   }
   .notes :global(svg) {
-    color: var(--green);
     flex: none;
+    color: var(--green);
   }
   .notes .mono {
+    font-size: 0.92em;
     color: var(--fg);
-    font-size: 0.9em;
   }
 
-  .tabs {
-    border-radius: 16px;
-    border: 1px solid var(--line-strong);
-    background: #0a0e18;
-    overflow: hidden;
-    box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.9);
-  }
+  /* Tabs */
   .tablist {
     display: flex;
-    gap: 4px;
-    padding: 8px;
-    border-bottom: 1px solid var(--line);
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    border-bottom: 1px solid var(--line-strong);
   }
   .tablist button {
-    flex: none;
-    padding: 8px 14px;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 0 12px;
     border: 0;
-    border-radius: 8px;
-    background: transparent;
+    background: none;
+    font: 500 15px/1 var(--sans);
     color: var(--mut);
-    font: 500 14px var(--sans);
+    white-space: nowrap;
     cursor: pointer;
-    transition:
-      color 0.15s ease,
-      background 0.15s ease;
+    transition: color 0.15s ease;
   }
   .tablist button:hover {
     color: var(--fg);
   }
   .tablist button[aria-selected="true"] {
-    background: rgba(255, 255, 255, 0.07);
     color: var(--fg);
+  }
+  .tablist button[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: var(--accent);
+  }
+  .panel {
+    margin-top: 0;
+    border: 1px solid #2a2823;
+    border-top: 0;
+    border-radius: 0 0 10px 10px;
+    background: #15140f;
+    overflow: hidden;
+  }
+  .panel[hidden] {
+    display: none;
   }
   .panel-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 12px 16px 0 20px;
-    font-size: 12px;
-    color: var(--mut);
+    gap: 12px;
+    height: 44px;
+    padding: 0 12px 0 18px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 12.5px;
+    color: #a39d8e;
   }
   .copy-btn {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-radius: 7px;
-    border: 1px solid var(--line-strong);
-    background: rgba(255, 255, 255, 0.03);
-    color: var(--fg-2);
-    font: 500 12px var(--sans);
+    gap: 7px;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    background: transparent;
+    font: 500 12.5px/1 var(--sans);
+    color: #e7e2d6;
     cursor: pointer;
     transition:
-      color 0.15s ease,
-      background 0.15s ease;
+      background-color 0.15s ease,
+      border-color 0.15s ease;
   }
   .copy-btn:hover {
-    color: var(--fg);
-    background: rgba(255, 255, 255, 0.07);
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.24);
   }
-  .copy-btn :global(.i-check) {
+  .copy-btn.copied {
+    color: #6ee7a3;
+    border-color: rgba(110, 231, 163, 0.4);
+  }
+  .copy-btn .i-check,
+  .copy-btn.copied .i-copy {
     display: none;
-    color: var(--green);
   }
-  .copy-btn:global(.copied) :global(.i-copy) {
-    display: none;
+  .copy-btn.copied .i-check {
+    display: inline-block;
   }
-  .copy-btn:global(.copied) :global(.i-check) {
-    display: inline;
-  }
-  pre {
+  .panel pre {
     margin: 0;
-    padding: 16px 20px 24px;
-    min-height: 190px;
-    font: 13.5px/1.7 var(--mono);
-    color: #a5f3fc;
+    padding: 20px 22px 24px;
     overflow-x: auto;
+    font: 13px/1.7 var(--mono);
+    color: #d6d2c6;
   }
+
   @media (max-width: 960px) {
     .split {
-      grid-template-columns: 1fr;
-      gap: 40px;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 48px;
+    }
+    .copy {
+      position: static;
     }
   }
 </style>

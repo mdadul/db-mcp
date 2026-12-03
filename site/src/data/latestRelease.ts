@@ -8,6 +8,6 @@ let cached: Promise<LatestRelease> | undefined;
  * Set GITHUB_TOKEN in CI to avoid the unauthenticated API rate limit.
  */
 export function getBuildRelease(): Promise<LatestRelease> {
-  cached ??= fetchLatestRelease(import.meta.env.GITHUB_TOKEN);
+  cached ??= fetchLatestRelease(process.env.GITHUB_TOKEN);
   return cached;
 }

@@ -7,11 +7,12 @@ const stack = ["Tauri 2", "Rust", "TypeScript", "Hono", "MCP SDK", "React", "SQL
 
 <section class="section oss" id="open-source">
   <div class="container">
-    <div class="panel reveal">
-      <div class="bg" aria-hidden="true"></div>
-      <div class="inner">
-        <span class="kicker">Open source</span>
-        <h2>Read every line that touches your data</h2>
+    <div class="band inverse reveal">
+      <span class="kicker">Open source</span>
+      <h2>
+        Read every line that <span class="grad-text">touches your data.</span>
+      </h2>
+      <div class="body">
         <p>
           A tool with database credentials should be auditable. DB MCP is developed in the open on
           GitHub. Inspect the code, file issues, or send a pull request.
@@ -21,86 +22,116 @@ const stack = ["Tauri 2", "Rust", "TypeScript", "Hono", "MCP SDK", "React", "SQL
             <li class="mono">{s}</li>
           ))}
         </ul>
-        <div class="actions">
-          <a class="btn btn-primary" href={REPO} target="_blank" rel="noopener">
-            <Icon name="star" />
-            <span>Star on GitHub</span>
-          </a>
-          <a class="btn btn-ghost" href={ISSUES} target="_blank" rel="noopener">
-            <Icon name="bug" />
-            <span>Report an issue</span>
-          </a>
-          <a class="btn btn-ghost" href={RELEASES} target="_blank" rel="noopener">
-            <Icon name="code" />
-            <span>Release notes</span>
-          </a>
-        </div>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href={REPO} target="_blank" rel="noopener">
+          <Icon name="star" />
+          <span>Star on GitHub</span>
+        </a>
+        <a class="btn btn-ghost" href={ISSUES} target="_blank" rel="noopener">
+          <Icon name="bug" />
+          <span>Report an issue</span>
+        </a>
+        <a class="btn btn-ghost" href={RELEASES} target="_blank" rel="noopener">
+          <Icon name="code" />
+          <span>Release notes</span>
+        </a>
       </div>
     </div>
   </div>
 </section>
 
 <style>
-  .panel {
-    position: relative;
-    border-radius: 24px;
-    border: 1px solid var(--line-strong);
-    overflow: hidden;
-    text-align: center;
-    background: #090d18;
+  .oss {
+    border-top: 0;
   }
-  .bg {
-    position: absolute;
-    inset: 0;
-    background:
-      radial-gradient(600px 300px at 50% 0%, rgba(34, 211, 238, 0.18), transparent 70%),
-      linear-gradient(var(--line) 1px, transparent 1px),
-      linear-gradient(90deg, var(--line) 1px, transparent 1px);
-    background-size:
-      auto,
-      40px 40px,
-      40px 40px;
-    mask-image: linear-gradient(180deg, #000, transparent 90%);
-    -webkit-mask-image: linear-gradient(180deg, #000, transparent 90%);
-  }
-  .inner {
-    position: relative;
-    max-width: 720px;
-    margin: 0 auto;
-    padding: 72px 24px;
-  }
-  h2 {
-    font-size: clamp(30px, 4.2vw, 46px);
-    line-height: 1.1;
-    letter-spacing: -0.03em;
-    margin: 0 0 16px;
-  }
-  p {
-    margin: 0 auto 28px;
+  .band {
+    padding: 96px 80px;
+    border-radius: 14px;
+    background: var(--band);
     color: var(--fg-2);
+  }
+  .band .kicker {
+    color: var(--accent);
+  }
+  .band h2 {
+    max-width: 16ch;
+    margin-bottom: 48px;
+    font-size: clamp(42px, 6vw, 84px);
+    line-height: 1;
+    letter-spacing: -0.025em;
+    color: var(--fg);
+  }
+  .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 48px;
+    align-items: end;
+    padding-top: 28px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+  }
+  .body p {
+    max-width: 520px;
     font-size: 18px;
+    line-height: 1.6;
   }
   .stack {
-    list-style: none;
-    margin: 0 0 36px;
-    padding: 0;
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
     gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    justify-content: flex-end;
   }
   .stack li {
-    padding: 5px 12px;
+    padding: 7px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: 999px;
-    border: 1px solid var(--line-strong);
-    background: rgba(255, 255, 255, 0.03);
-    color: var(--fg-2);
     font-size: 12.5px;
+    color: var(--fg-2);
   }
   .actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
     gap: 12px;
+    margin-top: 48px;
+  }
+  .band .btn-primary {
+    background: var(--fg);
+    color: var(--band);
+  }
+  .band .btn-primary:hover {
+    background: var(--accent);
+    color: var(--band);
+  }
+  .band .btn-ghost {
+    border-color: rgba(255, 255, 255, 0.22);
+    color: var(--fg);
+  }
+  .band .btn-ghost:hover {
+    border-color: var(--fg);
+    background: rgba(255, 255, 255, 0.06);
+  }
+  @media (max-width: 900px) {
+    .band {
+      padding: 64px 36px;
+    }
+    .body {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 28px;
+    }
+    .stack {
+      justify-content: flex-start;
+    }
+  }
+  @media (max-width: 720px) {
+    .band {
+      padding: 44px 24px;
+      border-radius: 10px;
+    }
+    .band h2 {
+      margin-bottom: 32px;
+    }
   }
 </style>

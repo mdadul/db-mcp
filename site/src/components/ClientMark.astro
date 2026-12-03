@@ -1,0 +1,30 @@
+---
+interface Props {
+  src: string;
+  size?: number;
+  class?: string;
+  /** Single-colour mark: inverted in dark mode. */
+  mono?: boolean;
+}
+const { src, size = 18, class: className, mono = false } = Astro.props;
+---
+
+<img
+  class:list={["client-mark", { "is-mono": mono }, className]}
+  src={src}
+  alt=""
+  width={size}
+  height={size}
+  loading="lazy"
+  decoding="async"
+/>
+
+<style>
+  .client-mark {
+    flex: none;
+    object-fit: contain;
+  }
+  :root[data-theme="dark"] .client-mark.is-mono {
+    filter: invert(1);
+  }
+</style>

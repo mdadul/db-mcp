@@ -31,142 +31,128 @@ const layers = [
 ---
 
 <section class="section security" id="security">
-  <div class="glow" aria-hidden="true"></div>
   <div class="container split">
     <div class="copy reveal">
       <span class="kicker">Security</span>
-      <h2>Defense in depth, by default</h2>
+      <h2>
+        Defense in depth, <span class="grad-text">by default</span>
+      </h2>
       <p>
         Giving an AI access to production data should feel boring. DB MCP stacks independent
         safeguards so a single mistake is never enough.
       </p>
-      <div class="callout">
+      <blockquote class="callout">
         <Icon name="lock" size={18} />
         <p>
           <b>Your part:</b> connect with a database user that has read-only grants. It is the one
           safeguard enforced by the database itself.
         </p>
-      </div>
+      </blockquote>
     </div>
 
-    <ul class="layers">
-      {layers.map((l) => (
+    <ol class="layers">
+      {layers.map((l, i) => (
         <li class="reveal">
-          <span class="li-ico">
-            <Icon name={l.icon} size={18} />
-          </span>
+          <span class="num">{String(i + 1).padStart(2, "0")}</span>
           <div>
-            <h3>{l.t}</h3>
+            <h3>
+              <Icon name={l.icon} size={17} class="ico" />
+              {l.t}
+            </h3>
             <p>{l.d}</p>
           </div>
         </li>
       ))}
-    </ul>
+    </ol>
   </div>
 </section>
 
 <style>
-  .security {
-    overflow: hidden;
-  }
-  .glow {
-    position: absolute;
-    right: -200px;
-    top: 50%;
-    width: 700px;
-    height: 700px;
-    transform: translateY(-50%);
-    background: radial-gradient(closest-side, rgba(37, 99, 235, 0.16), transparent);
-    pointer-events: none;
-  }
   .split {
-    position: relative;
     display: grid;
-    grid-template-columns: 5fr 7fr;
-    gap: 64px;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    gap: 80px;
     align-items: start;
   }
   .copy {
     position: sticky;
-    top: 120px;
+    top: 110px;
   }
-  h2 {
-    font-size: clamp(30px, 4vw, 42px);
-    line-height: 1.1;
-    letter-spacing: -0.03em;
-    margin: 0 0 16px;
+  .copy h2 {
+    margin: 24px 0 22px;
+    font-size: clamp(40px, 4.8vw, 64px);
+    line-height: 1.02;
+    letter-spacing: -0.02em;
   }
   .copy > p {
-    color: var(--fg-2);
+    max-width: 460px;
     font-size: 17px;
-    margin: 0 0 28px;
+    color: var(--fg-2);
   }
   .callout {
     display: flex;
-    gap: 12px;
-    padding: 16px 18px;
-    border-radius: 12px;
-    border: 1px solid rgba(251, 191, 36, 0.3);
-    background: rgba(251, 191, 36, 0.06);
-    color: var(--amber);
+    gap: 14px;
+    margin: 40px 0 0;
+    padding: 22px 0 0 22px;
+    border-left: 2px solid var(--accent);
+    color: var(--fg-2);
   }
   .callout :global(svg) {
     flex: none;
     margin-top: 3px;
+    color: var(--accent);
   }
   .callout p {
-    margin: 0;
-    color: var(--fg-2);
-    font-size: 14.5px;
-  }
-  .callout b {
+    font-family: var(--serif);
+    font-size: 22px;
+    line-height: 1.35;
     color: var(--fg);
   }
+  .callout b {
+    font-family: var(--sans);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
   .layers {
-    list-style: none;
     margin: 0;
     padding: 0;
-    display: grid;
-    gap: 12px;
+    list-style: none;
+    border-top: 1px solid var(--line-strong);
   }
   .layers li {
-    display: flex;
-    gap: 16px;
-    padding: 22px;
-    border-radius: var(--radius);
-    border: 1px solid var(--line);
-    background: var(--card);
-    transition:
-      border-color 0.2s ease,
-      background 0.2s ease;
-  }
-  .layers li:hover {
-    border-color: var(--line-strong);
-    background: var(--card-hover);
-  }
-  .li-ico {
-    flex: none;
     display: grid;
-    place-items: center;
-    width: 38px;
-    height: 38px;
-    border-radius: 10px;
-    color: var(--cyan);
-    background: rgba(34, 211, 238, 0.1);
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 16px;
+    padding: 30px 0;
+    border-bottom: 1px solid var(--line);
   }
-  h3 {
-    margin: 0 0 4px;
-    font-size: 16px;
+  .num {
+    padding-top: 6px;
+    font: 500 12px/1 var(--mono);
+    color: var(--mut);
+  }
+  .layers h3 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 19px;
+  }
+  .layers :global(.ico) {
+    flex: none;
+    color: var(--accent);
   }
   .layers p {
-    margin: 0;
+    margin-top: 10px;
+    font-size: 16px;
     color: var(--fg-2);
-    font-size: 14.5px;
   }
   @media (max-width: 960px) {
     .split {
-      grid-template-columns: 1fr;
-      gap: 40px;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 48px;
     }
     .copy {
       position: static;

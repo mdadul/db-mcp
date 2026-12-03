@@ -1,0 +1,15 @@
+# DB MCP
+
+> DB MCP is a desktop app for macOS, Windows and Linux. It gives AI coding agents such as Claude, Cursor and VS Code read-only, encrypted access to PostgreSQL, MySQL, SQLite, Amazon Redshift and MongoDB through the Model Context Protocol (MCP). Credentials stay on the computer, the MCP endpoint listens on 127.0.0.1 only, and a privacy policy masks sensitive data before it reaches the model.
+
+## Guides
+
+- [Best MCP tools for databases (2026)](https://dbmcp.mdadul.dev/best-mcp-tools-for-databases/): compares DB MCP, DBHub, MCP Toolbox for Databases and the archived reference servers, with a checklist for choosing one.
+- [Connect dev, test, staging and prod databases](https://dbmcp.mdadul.dev/multiple-database-connections/): how to add several connections with environment labels and keep production safe from AI agents.
+- [Install DB MCP](https://dbmcp.mdadul.dev/install/): download and first-launch steps for macOS, Windows and Linux.
+- [What's new](https://dbmcp.mdadul.dev/whats-new/): release notes for each published version.
+
+## Product
+
+- [Home](https://dbmcp.mdadul.dev/): features, MCP tools, setup for AI clients, security model and FAQ.
+- [Source code](https://github.com/mdadul/db-mcp): the project repository on GitHub.
