@@ -9,15 +9,15 @@ const faqs = [
   },
   {
     q: "Can one MCP server connect to several databases?",
-    a: "Yes. DBHub connects to several databases through a TOML file, MCP Toolbox for Databases defines several sources in tools.yaml, and DB MCP lets you add as many connections as you need, each with an environment label such as dev, test, staging or prod.",
+    a: "Many can. Command-line servers and config-driven toolkits usually take several connections through a configuration file. DB MCP lets you add as many connections as you need, each with an environment label such as dev, test, staging or prod.",
   },
   {
     q: "Do these tools work with Claude and Cursor?",
     a: "Most MCP database tools work with any client that speaks MCP, including Claude Code, Claude Desktop, Cursor and VS Code. Check each tool's setup notes for the client you use. DB MCP writes the client configuration for you.",
   },
   {
-    q: "Are the official MCP PostgreSQL and SQLite servers still maintained?",
-    a: "No. They are archived. The MCP reference servers README says they are intended as reference implementations and are not production-ready solutions, so use a maintained option for real work.",
+    q: "Are older example MCP database servers safe for production?",
+    a: "Usually not. Example servers are often archived or unmaintained, and their documentation may say they are not production-ready. Use a maintained tool, and read its security notes before you connect it to real data.",
   },
 ];
 
@@ -49,16 +49,17 @@ const faqJsonLd = {
     change, and where your database credentials are stored.
   </p>
   <p>
-    This guide compares the options developers ask about most. We make DB MCP, so it is one of the
-    rows below. Each claim comes from the project's own documentation as of December 2026.
+    This guide compares the kinds of tool developers ask about most. We make DB MCP, so it is one of
+    the rows below. The comparison describes how each kind of tool is usually built. Check the
+    documentation of any specific tool before you rely on it.
   </p>
 
   <h2>What to check before you connect an agent</h2>
   <ul>
     <li>
       <strong>Read-only access.</strong> The database user is the real boundary. A read-only mode in
-      the tool helps. DBHub's documentation calls its read-only mode "a guardrail, not a permission
-      boundary" and recommends a least-privilege, read-only database user.
+      the tool helps, but it is a guardrail rather than a permission boundary. Use a
+      least-privilege, read-only database user.
     </li>
     <li>
       <strong>Credentials.</strong> Find out where the password or connection string is stored, and
@@ -88,7 +89,7 @@ const faqJsonLd = {
     <table>
       <thead>
         <tr>
-          <th scope="col">Tool</th>
+          <th scope="col">Kind of tool</th>
           <th scope="col">Best for</th>
           <th scope="col">Setup</th>
           <th scope="col">Databases</th>
@@ -98,10 +99,10 @@ const faqJsonLd = {
       </thead>
       <tbody>
         <tr>
-          <td>DB MCP</td>
+          <td>DB MCP (desktop app)</td>
           <td>
-            Developers who want a desktop app, credentials in the OS keychain and masking of
-            personal data
+            Developers who want a visual app, credentials in the OS keychain and masking of personal
+            data
           </td>
           <td>Install the app, add connections, then use the one-click client setup</td>
           <td>PostgreSQL, MySQL, SQLite, Amazon Redshift, MongoDB</td>
@@ -109,37 +110,33 @@ const faqJsonLd = {
           <td>Write statements are rejected. A privacy policy masks or blocks sensitive columns</td>
         </tr>
         <tr>
-          <td>DBHub (Bytebase)</td>
-          <td>Terminal and team users who want a small MCP server, with a web workbench</td>
-          <td>npx or Docker, configured with a connection string or a TOML file</td>
-          <td>PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, ClickHouse, SQLite</td>
-          <td>Yes, through TOML configuration</td>
+          <td>Command-line MCP servers</td>
+          <td>Developers who work in a terminal, or who run a shared server in a container</td>
+          <td>Run a package or container with a connection string or a configuration file</td>
+          <td>Usually PostgreSQL, MySQL and SQLite, varying by server</td>
+          <td>Often yes, through a configuration file</td>
           <td>
-            Read-only mode in the configuration, plus SSH tunnels and TLS. Masking is not described
-            in its README
+            Read-only mode is usually a setting. Masking is less common, so check the documentation
           </td>
         </tr>
         <tr>
-          <td>MCP Toolbox for Databases (Google)</td>
+          <td>Config-driven toolkits</td>
           <td>
-            Teams that want prebuilt tools for many databases, plus custom tools defined in a
-            reviewed file
+            Teams that want reviewed, purpose-built tools, such as "find a customer by email",
+            rather than generic SQL
           </td>
-          <td>Binary, container, Homebrew or npx, configured with tools.yaml</td>
-          <td>
-            Over a dozen, including PostgreSQL, MySQL, MongoDB, SQL Server and Google Cloud
-            databases
-          </td>
-          <td>Yes. Several sources can be defined in tools.yaml</td>
-          <td>Depends on the tools you define. Masking is not described in its README</td>
+          <td>A binary or container, plus a file that describes data sources and tools</td>
+          <td>Many, including cloud-hosted databases</td>
+          <td>Yes. Each data source is listed in the file</td>
+          <td>Depends on the tools you write</td>
         </tr>
         <tr>
-          <td>Official reference servers (PostgreSQL, SQLite)</td>
+          <td>Example or archived servers</td>
           <td>Learning how MCP servers are built</td>
           <td>Command line</td>
-          <td>PostgreSQL, SQLite</td>
-          <td>Not a focus</td>
-          <td>Archived and not production-ready. Use a maintained option instead</td>
+          <td>Varies</td>
+          <td>Rarely a focus</td>
+          <td>Often archived or unmaintained. Treat as example code, not production software</td>
         </tr>
       </tbody>
     </table>
@@ -153,15 +150,15 @@ const faqJsonLd = {
       configuration file to maintain.
     </li>
     <li>
-      <strong>DBHub</strong> if you run MCP servers from the terminal, in Docker or on a shared
-      machine, and want a small set of tools in the agent's context.
+      <strong>A command-line server</strong> if you run tools from a terminal, in a container or on
+      a shared machine, and want a small set of tools in the agent's context.
     </li>
     <li>
-      <strong>MCP Toolbox for Databases</strong> if you want purpose-built tools, such as "find a
-      customer by email", rather than generic SQL, or your data lives on Google Cloud.
+      <strong>A config-driven toolkit</strong> if you want purpose-built tools, such as "find a
+      customer by email", rather than generic SQL, or your data lives in cloud-hosted databases.
     </li>
     <li>
-      <strong>Not the archived reference servers</strong> for new projects.
+      <strong>Not example or archived servers</strong> for work that touches real data.
     </li>
   </ul>
 
