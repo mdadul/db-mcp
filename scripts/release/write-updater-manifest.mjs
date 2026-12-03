@@ -61,8 +61,7 @@ for (const file of (await readdir(values["sig-dir"])).filter((name) => name.ends
   signed.push({ name: file.slice(0, -".sig".length), signature });
 }
 
-const notes =
-  values.notes && existsSync(values.notes) ? await readFile(values.notes, "utf8") : "";
+const notes = values.notes && existsSync(values.notes) ? await readFile(values.notes, "utf8") : "";
 const manifest = {
   version: values.version,
   notes,
