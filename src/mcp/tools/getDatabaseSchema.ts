@@ -1,8 +1,9 @@
-import { sanitizeErrorMessage } from "../../privacy/engine.ts";
-import { isHiddenTable } from "../../privacy/rules.ts";
-import { getGlobalPolicy } from "../../privacy/store.ts";
-import { findEnabledConnection } from "../../services/connections.ts";
-import { getExecutor } from "../../services/connPool.ts";
+import { sanitizeErrorMessage } from "@/privacy/engine.ts";
+import { isHiddenTable } from "@/privacy/rules.ts";
+import { getGlobalPolicy } from "@/privacy/store.ts";
+import { findEnabledConnection } from "@/services/connections.ts";
+import { getExecutor } from "@/services/connPool.ts";
+
 import { normalizeTableRows, type TableRow } from "./tableRows.ts";
 import { searchTables } from "./tableSearch.ts";
 

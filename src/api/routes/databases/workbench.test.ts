@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { quoteIdentifier } from "../../../query/identifiers.ts";
-import { toJsonSafe } from "../../../query/jsonSafe.ts";
+import { quoteIdentifier } from "@/query/identifiers.ts";
+import { toJsonSafe } from "@/query/jsonSafe.ts";
+
 import {
   BrowseRowsQuerySchema,
   SchemaQuerySchema,
@@ -102,12 +103,12 @@ test("SQLite workbench endpoints inspect, page, sort, reject unknown columns, an
   );
   external.close();
 
-  const { runMigrations } = await import("../../../db/runMigrations.ts");
+  const { runMigrations } = await import("@/db/runMigrations.ts");
   await runMigrations();
-  const { app } = await import("../../../app.ts");
-  const { closeAll } = await import("../../../services/connPool.ts");
-  const { closeDb, db } = await import("../../../db/client.ts");
-  const { databaseConnections, queryLogs } = await import("../../../db/schema.ts");
+  const { app } = await import("@/app.ts");
+  const { closeAll } = await import("@/services/connPool.ts");
+  const { closeDb, db } = await import("@/db/client.ts");
+  const { databaseConnections, queryLogs } = await import("@/db/schema.ts");
   const { eq } = await import("drizzle-orm");
   t.after(async () => {
     await closeAll();

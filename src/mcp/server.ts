@@ -3,9 +3,10 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import { logToolCall } from "../db/logToolCall.ts";
-import { LIMIT_BOUNDS } from "../privacy/constants.ts";
-import { MAX_ROWS } from "../query/safety.ts";
+import { logToolCall } from "@/db/logToolCall.ts";
+import { LIMIT_BOUNDS } from "@/privacy/constants.ts";
+import { MAX_ROWS } from "@/query/safety.ts";
+
 import {
   clientFromInitialize,
   clientFromUserAgent,

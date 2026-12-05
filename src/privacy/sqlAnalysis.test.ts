@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { DbEngineType } from "../api/routes/databases/types.ts";
+import type { DbEngineType } from "@/api/routes/databases/types.ts";
+
 import {
   policyFromStorage,
   type ColumnRule,

@@ -114,7 +114,10 @@ async function stop(exitCode = 0) {
 process.once("SIGINT", () => void stop(0));
 process.once("SIGTERM", () => void stop(0));
 
-start(process.execPath, ["src/index.ts"], { stdio: ["pipe", "inherit", "inherit"] });
+// Node needs the "@/" alias hook to run the server source; Bun resolves tsconfig paths itself.
+const aliasHook = new URL("./register-aliases.mjs", import.meta.url).href;
+const serverArgs = process.versions.bun ? [] : ["--import", aliasHook];
+start(process.execPath, [...serverArgs, "src/index.ts"], { stdio: ["pipe", "inherit", "inherit"] });
 start("bun", ["run", "--cwd", "client", "dev", "--host", "127.0.0.1"], {
   stdio: ["ignore", "inherit", "inherit"],
 });

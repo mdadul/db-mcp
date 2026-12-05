@@ -33,6 +33,8 @@
     "typescript/ban-ts-comment": "error",
     "typescript/no-explicit-any": "error",
     "import/no-cycle": "error",
+    "import/no-duplicates": "error",
+    "typescript/consistent-type-imports": "error",
     "import/no-self-import": "error",
     "jsx-a11y/alt-text": "error",
     "react-hooks/exhaustive-deps": "warn",

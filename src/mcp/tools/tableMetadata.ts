@@ -1,5 +1,6 @@
-import type { DbEngineType } from "../../api/routes/databases/types.ts";
-import type { DbExecutor } from "../../services/dbExecutor.ts";
+import type { DbEngineType } from "@/api/routes/databases/types.ts";
+import type { DbExecutor } from "@/services/dbExecutor.ts";
+
 import { parseRedshiftDistKey, splitQualifiedTableName } from "./redshiftMeta.ts";
 import { parseMysqlEnumValues, quoteSqliteIdentifier } from "./schemaNotes.ts";
 

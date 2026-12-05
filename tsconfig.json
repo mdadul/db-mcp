@@ -22,6 +22,11 @@
     // Node.js globals (process, Buffer, etc.)
     "types": ["node"],
 
+    // "@/" is the server's src/ root. Node resolves it through scripts/register-aliases.mjs.
+    "paths": {
+      "@/*": ["./src/*"]
+    },
+
     // Some stricter flags (disabled by default)
     "noUnusedLocals": false,
     "noUnusedParameters": false,

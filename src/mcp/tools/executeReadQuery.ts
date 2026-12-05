@@ -1,4 +1,4 @@
-import { runProtectedQuery, type QueryPayload } from "../../privacy/protectedQuery.ts";
+import { runProtectedQuery, type QueryPayload } from "@/privacy/protectedQuery.ts";
 
 export interface ExecuteReadQueryOptions {
   limit?: number;

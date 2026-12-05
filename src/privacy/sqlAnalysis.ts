@@ -3,7 +3,8 @@ import postgresParser from "node-sql-parser/build/postgresql.js";
 import redshiftParser from "node-sql-parser/build/redshift.js";
 import sqliteParser from "node-sql-parser/build/sqlite.js";
 
-import type { DbEngineType } from "../api/routes/databases/types.ts";
+import type { DbEngineType } from "@/api/routes/databases/types.ts";
+
 import { categoryAction, PII_CATEGORIES, scansValues, type PrivacyPolicy } from "./policy.ts";
 import {
   ALLOW,

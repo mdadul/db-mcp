@@ -17,8 +17,7 @@ import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { databaseApi } from "@/features/databases/api/databaseApi";
 import { platform } from "@/platform";
-import { useRestartServer, useServerInfo, useSettings } from "@/platform/hooks";
-import { useUpdateSettings } from "@/platform/hooks";
+import { useRestartServer, useServerInfo, useSettings, useUpdateSettings } from "@/platform/hooks";
 import type { ServerState } from "@/platform/types";
 
 const DatabaseListPage = lazy(() =>

@@ -1,4 +1,5 @@
-import type { ResultField } from "../services/dbExecutor.ts";
+import type { ResultField } from "@/services/dbExecutor.ts";
+
 import type { PrivacyAuditSummary } from "./constants.ts";
 import { VALUE_DETECTORS } from "./detectors.ts";
 import { blockValue, hashString, hashValue, maskString, maskValue } from "./maskers.ts";

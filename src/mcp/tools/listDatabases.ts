@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
 
-import { db } from "../../db/client.ts";
-import { databaseConnections } from "../../db/schema.ts";
-import { getGlobalPolicy } from "../../privacy/store.ts";
+import { db } from "@/db/client.ts";
+import { databaseConnections } from "@/db/schema.ts";
+import { getGlobalPolicy } from "@/privacy/store.ts";
 
 export async function listDatabases(): Promise<string> {
   const [rows, policy] = await Promise.all([

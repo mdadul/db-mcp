@@ -1,10 +1,11 @@
-import type { DbEngineType } from "../../api/routes/databases/types.ts";
-import { sanitizeErrorMessage, scanText } from "../../privacy/engine.ts";
-import type { PrivacyPolicy } from "../../privacy/policy.ts";
-import { decideColumn, isHiddenTable } from "../../privacy/rules.ts";
-import { getGlobalPolicy } from "../../privacy/store.ts";
-import { findEnabledConnection } from "../../services/connections.ts";
-import { getExecutor } from "../../services/connPool.ts";
+import type { DbEngineType } from "@/api/routes/databases/types.ts";
+import { sanitizeErrorMessage, scanText } from "@/privacy/engine.ts";
+import type { PrivacyPolicy } from "@/privacy/policy.ts";
+import { decideColumn, isHiddenTable } from "@/privacy/rules.ts";
+import { getGlobalPolicy } from "@/privacy/store.ts";
+import { findEnabledConnection } from "@/services/connections.ts";
+import { getExecutor } from "@/services/connPool.ts";
+
 import { schemaFallbackHint } from "./schemaNotes.ts";
 import { readMetadata, type TableMetadata } from "./tableMetadata.ts";
 

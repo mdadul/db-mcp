@@ -1,4 +1,5 @@
-import type { DbEngineType } from "../api/routes/databases/types.ts";
+import type { DbEngineType } from "@/api/routes/databases/types.ts";
+
 import { closingQuoteEnd } from "./safety.ts";
 
 /**
