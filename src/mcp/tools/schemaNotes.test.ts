@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { parseMysqlEnumValues, schemaFallbackHint } from "./schemaNotes.ts";
+import { parseMysqlEnumValues, quoteSqliteIdentifier, schemaFallbackHint } from "./schemaNotes.ts";
 
 describe("parseMysqlEnumValues", () => {
   test("reads the values of an enum column", () => {
@@ -40,5 +40,16 @@ describe("schemaFallbackHint", () => {
   test("MySQL uses the current database; SQLite reads columns from an empty select", () => {
     assert.match(schemaFallbackHint("mysql", "orders"), /table_schema = DATABASE\(\)/);
     assert.match(schemaFallbackHint("sqlite", "orders"), /SELECT \* FROM "orders" LIMIT 0/);
+  });
+});
+
+describe("quoteSqliteIdentifier", () => {
+  test("wraps the name in double quotes", () => {
+    assert.equal(quoteSqliteIdentifier("orders"), '"orders"');
+  });
+
+  test("doubles embedded double quotes instead of using JSON escapes", () => {
+    assert.equal(quoteSqliteIdentifier('or"ders'), '"or""ders"');
+    assert.equal(quoteSqliteIdentifier("a\\b"), '"a\\b"');
   });
 });

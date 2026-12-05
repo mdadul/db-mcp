@@ -1,4 +1,5 @@
 import type { DbEngineType } from "../api/routes/databases/types.ts";
+import { closingQuoteEnd } from "./safety.ts";
 
 /**
  * Pre-execution checks for SQL that is known to fail on a given engine. A failure here costs no
@@ -16,23 +17,6 @@ const PLACEHOLDER_PATTERNS: RegExp[] = [
   /\bYOUR_[A-Z0-9_]+\b/,
 ];
 
-/** Index just past the closing quote of the literal or identifier that starts at `start`. */
-function skipQuoted(sql: string, start: number): number {
-  const quote = sql.charAt(start);
-  let j = start + 1;
-  while (j < sql.length) {
-    if (sql.charAt(j) === quote) {
-      if (sql.charAt(j + 1) === quote) {
-        j += 2;
-        continue;
-      }
-      return j + 1;
-    }
-    j += 1;
-  }
-  return sql.length;
-}
-
 /**
  * Counts the top-level arguments of the call whose opening parenthesis is at `open`.
  * Commas inside nested parentheses or quoted text are not counted. Returns -1 if unclosed.
@@ -46,7 +30,7 @@ export function countCallArguments(sql: string, open: number): number {
     const ch = sql.charAt(i);
     if (ch === "'" || ch === '"' || ch === "`") {
       hasContent = true;
-      i = skipQuoted(sql, i);
+      i = closingQuoteEnd(sql, i, false);
       continue;
     }
     if (ch === "(") {
@@ -72,7 +56,7 @@ function blankQuoted(sql: string): string {
   while (i < sql.length) {
     const ch = sql.charAt(i);
     if (ch === "'" || ch === '"' || ch === "`") {
-      const end = skipQuoted(sql, i);
+      const end = closingQuoteEnd(sql, i, false);
       out += " ".repeat(end - i);
       i = end;
     } else {

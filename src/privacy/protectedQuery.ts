@@ -26,7 +26,7 @@ import {
   type PrivacyReport,
 } from "./engine.ts";
 import type { PrivacyMode, PrivacyPolicy } from "./policy.ts";
-import { analyzeQuery } from "./sqlAnalysis.ts";
+import { analyzeQuery, type QueryAnalysis } from "./sqlAnalysis.ts";
 import { getGlobalPolicy } from "./store.ts";
 
 // ---------------------------------------------------------------------------
@@ -94,9 +94,14 @@ export interface ProtectedQueryOptions {
   timeoutMs?: number;
 }
 
-function errorResult(error: string, hint: string, mode?: PrivacyMode): ProtectedQueryResult {
+function errorResult(
+  error: string,
+  hint: string,
+  mode?: PrivacyMode,
+  details: Pick<QueryErrorPayload, "timeout_ms" | "elapsed_ms" | "cancelled_by"> = {},
+): ProtectedQueryResult {
   return {
-    payload: mode ? { error, hint, privacy: { mode } } : { error, hint },
+    payload: { error, hint, ...(mode ? { privacy: { mode } } : {}), ...details },
     isError: true,
     report: null,
     executionTimeMs: 0,
@@ -136,8 +141,8 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     promise,
-    new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new ClientGuardTimeoutError(timeoutMs)), timeoutMs);
+    new Promise<never>((_, fail) => {
+      timer = setTimeout(() => fail(new ClientGuardTimeoutError(timeoutMs)), timeoutMs);
     }),
   ]).finally(() => clearTimeout(timer));
 }
@@ -216,7 +221,7 @@ function successHint(
  * count that does not finish reports a note instead of a number.
  */
 async function countMatchingRows(
-  row: typeof databaseConnections.$inferSelect,
+  connection: typeof databaseConnections.$inferSelect,
   engine: DbEngineType,
   query: string,
   timeoutMs: number,
@@ -232,7 +237,7 @@ async function countMatchingRows(
     };
   }
   try {
-    const executor = await getExecutor(row.id, row as DbConfig);
+    const executor = await getExecutor(connection.id, connection as DbConfig);
     const counted = await withTimeout(
       executor.queryDetailed<{ total_rows: unknown }>(countSql, { timeoutMs }),
       timeoutMs + CLIENT_GUARD_MARGIN_MS,
@@ -249,171 +254,49 @@ async function countMatchingRows(
   }
 }
 
-export async function runProtectedQuery(
-  id: string,
-  query: string,
-  limit: number | undefined,
-  options: ProtectedQueryOptions,
-): Promise<ProtectedQueryResult> {
-  const [row] = await db.select().from(databaseConnections).where(eq(databaseConnections.id, id));
-  if (!row) {
-    return errorResult(
-      `Database "${id}" not found.`,
-      "Call list_databases to get valid database_id values.",
-    );
-  }
-  if (row.status !== "enabled") {
-    return errorResult(
-      `Database "${row.name}" is disabled.`,
-      "Ask the user to enable the database in DB MCP (Connections) before querying.",
-    );
-  }
-  const engine = row.type as DbEngineType;
-  const policy = options.policy ?? (await getGlobalPolicy());
-  // Only AI client queries are attributed; the app's preview runs outside an MCP request.
-  const client = options.source === "mcp" ? currentMcpClient() : null;
-  const clientColumns = {
-    clientName: client?.name ?? null,
-    clientVersion: client?.version ?? null,
-  };
-  const loggedQuery = (text: string) =>
-    engine === "mongodb" ? (sanitizeToolArgs(text) ?? "") : sanitizeQuery(text);
+type Connection = typeof databaseConnections.$inferSelect;
+type ExecutedQueryAnalysis = Extract<QueryAnalysis, { ok: true }>;
 
-  const logRejected = async (message: string, privacyRejected: boolean) => {
-    await db
-      .insert(queryLogs)
-      .values({
-        databaseConnectionId: row.id,
-        query: loggedQuery(query),
-        executionTimeMs: 0,
-        rowCount: null,
-        status: "blocked",
-        error: message,
-        source: options.source,
-        ...clientColumns,
-        privacyMode: policy.mode,
-        privacySummary: privacyRejected ? JSON.stringify(auditSummary(null, null, true)) : null,
-      })
-      .catch(() => {});
-  };
+/** Everything a single query run needs besides its SQL text. */
+interface QueryContext {
+  connection: Connection;
+  engine: DbEngineType;
+  policy: PrivacyPolicy;
+  source: ProtectedQueryOptions["source"];
+  client: { clientName: string | null; clientVersion: string | null };
+}
 
-  try {
-    assertReadOnly(query, engine);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await logRejected(message, false);
-    return errorResult(
-      message,
-      engine === "mongodb"
-        ? 'MongoDB queries must be a JSON DSL: {"collection":"orders","filter":{},"projection":{},"sort":{},"limit":20}. Write/code-executing operators are blocked.'
-        : "Only SELECT, EXPLAIN, SHOW, and DESCRIBE statements are allowed. Write operations (INSERT, UPDATE, DELETE, DROP, etc.) are blocked.",
-      policy.mode,
-    );
-  }
+interface AuditEntry {
+  /** Raw SQL or MongoDB DSL. It is sanitised before it is stored. */
+  query: string;
+  executionTimeMs: number;
+  rowCount: number | null;
+  status: "success" | "blocked" | "error" | "timeout";
+  error: string | null;
+  privacySummary?: string | null;
+}
 
-  const analysis = analyzeQuery(query, engine, policy);
-  if (!analysis.ok) {
-    await logRejected(analysis.error, true);
-    return errorResult(analysis.error, analysis.hint, policy.mode);
-  }
-
-  // Constructs the engine is known to reject are reported here, before a round trip.
-  const lint = lintQuery(query, engine);
-  if (lint) {
-    await logRejected(lint.error, false);
-    return errorResult(lint.error, lint.hint, policy.mode);
-  }
-
-  const effectiveLimit = Math.min(limit ?? MAX_ROWS, policy.limits.maxRows);
-  const requestedLimit = effectiveLimit + 1;
-  let finalQuery: string;
-  try {
-    finalQuery = applyRowCap(query, requestedLimit, engine);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await logRejected(message, false);
-    return errorResult(
-      message,
-      "Rewrite the query with one LIMIT clause, for example LIMIT 100 or LIMIT 100 OFFSET 0.",
-      policy.mode,
-    );
-  }
-
-  const start = Date.now();
-  const timeoutMs = clampTimeoutMs(options.timeoutMs, policy.limits.timeoutMs);
-  let result: DetailedResult<Record<string, unknown>>;
-  try {
-    const executor = await getExecutor(row.id, row as DbConfig);
-    result = await withTimeout(
-      executor.queryDetailed<Record<string, unknown>>(finalQuery, { timeoutMs }),
-      // The server-side limit fires first; this guard covers engines without one.
-      timeoutMs + CLIENT_GUARD_MARGIN_MS,
-    );
-  } catch (err) {
-    const executionTimeMs = Date.now() - start;
-    const raw = err instanceof Error ? err.message : String(err);
-    const message = sanitizeErrorMessage(raw, policy);
-    const clientGuard = err instanceof ClientGuardTimeoutError;
-    const timedOut = clientGuard || TIMEOUT_ERROR.test(raw);
-    await db
-      .insert(queryLogs)
-      .values({
-        databaseConnectionId: row.id,
-        query: loggedQuery(finalQuery),
-        executionTimeMs,
-        rowCount: null,
-        status: timedOut ? "timeout" : "error",
-        error: message,
-        source: options.source,
-        ...clientColumns,
-        privacyMode: policy.mode,
-      })
-      .catch(() => {});
-    const failure = errorResult(
-      message,
-      timedOut
-        ? timeoutHint(timeoutMs, clientGuard)
-        : (driverErrorHint(raw, engine) ?? errorHint(raw, engine)),
-      policy.mode,
-    );
-    const payload: QueryErrorPayload = timedOut
-      ? {
-          ...(failure.payload as QueryErrorPayload),
-          timeout_ms: timeoutMs,
-          elapsed_ms: executionTimeMs,
-          cancelled_by: clientGuard ? "client_guard" : "database",
-        }
-      : (failure.payload as QueryErrorPayload);
-    return { ...failure, payload, executionTimeMs };
-  }
-
-  const executionTimeMs = Date.now() - start;
-
-  const fetchedRows = result.rows.map((item) => toJsonSafe(item) as Record<string, unknown>);
-  const rowsTruncated = fetchedRows.length > effectiveLimit;
-  const sanitized = sanitizeResult(
-    policy,
-    fetchedRows.slice(0, effectiveLimit),
-    result.fields,
-    analysis,
-  );
-  const sized = capResponseSize(sanitized.rows, policy.limits.maxResponseBytes);
-  const truncatedBy = sized.truncated ? "response_size" : rowsTruncated ? "rows" : null;
-  const summary = auditSummary(sanitized.report, truncatedBy);
-
+/**
+ * Records one attempt in the audit log. A failed write must never change the query's result, so
+ * the error is reported to the console and otherwise ignored.
+ */
+async function writeAuditLog(ctx: QueryContext, entry: AuditEntry): Promise<void> {
+  const storedQuery =
+    ctx.engine === "mongodb" ? (sanitizeToolArgs(entry.query) ?? "") : sanitizeQuery(entry.query);
   await db
     .insert(queryLogs)
     .values({
-      databaseConnectionId: row.id,
-      query: loggedQuery(finalQuery),
-      executionTimeMs,
-      rowCount: sized.rows.length,
-      status: "success",
-      error: null,
-      source: options.source,
-      ...clientColumns,
-      privacyMode: policy.mode,
-      privacySummary: JSON.stringify(summary),
+      databaseConnectionId: ctx.connection.id,
+      query: storedQuery,
+      executionTimeMs: entry.executionTimeMs,
+      rowCount: entry.rowCount,
+      status: entry.status,
+      error: entry.error,
+      source: ctx.source,
+      clientName: ctx.client.clientName,
+      clientVersion: ctx.client.clientVersion,
+      privacyMode: ctx.policy.mode,
+      privacySummary: entry.privacySummary ?? null,
     })
     .catch((err) =>
       console.error(
@@ -421,6 +304,139 @@ export async function runProtectedQuery(
         err instanceof Error ? err.message : "unknown error",
       ),
     );
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** Records a request that was refused before it reached the database, and returns the refusal. */
+async function reject(
+  ctx: QueryContext,
+  query: string,
+  message: string,
+  hint: string,
+  privacyRejected: boolean,
+): Promise<ProtectedQueryResult> {
+  await writeAuditLog(ctx, {
+    query,
+    executionTimeMs: 0,
+    rowCount: null,
+    status: "blocked",
+    error: message,
+    privacySummary: privacyRejected ? JSON.stringify(auditSummary(null, null, true)) : null,
+  });
+  return errorResult(message, hint, ctx.policy.mode);
+}
+
+/** Returns the reason a query is not read-only, or null when it is. */
+function readOnlyViolation(query: string, engine: DbEngineType): string | null {
+  try {
+    assertReadOnly(query, engine);
+    return null;
+  } catch (err) {
+    return errorMessage(err);
+  }
+}
+
+function readOnlyHint(engine: DbEngineType): string {
+  return engine === "mongodb"
+    ? 'MongoDB queries must be a JSON DSL: {"collection":"orders","filter":{},"projection":{},"sort":{},"limit":20}. Write/code-executing operators are blocked.'
+    : "Only SELECT, EXPLAIN, SHOW, and DESCRIBE statements are allowed. Write operations (INSERT, UPDATE, DELETE, DROP, etc.) are blocked.";
+}
+
+/** Runs the SQL on the connection's executor, racing it against the client-side guard. */
+async function executeWithGuard(
+  connection: Connection,
+  sql: string,
+  timeoutMs: number,
+): Promise<DetailedResult<Record<string, unknown>>> {
+  const executor = await getExecutor(connection.id, connection as DbConfig);
+  return withTimeout(
+    executor.queryDetailed<Record<string, unknown>>(sql, { timeoutMs }),
+    // The server-side limit fires first; this guard covers engines without one.
+    timeoutMs + CLIENT_GUARD_MARGIN_MS,
+  );
+}
+
+/** Turns a failed execution into an error result, with timeout details when it timed out. */
+async function reportExecutionFailure(
+  ctx: QueryContext,
+  sql: string,
+  err: unknown,
+  timeoutMs: number,
+  executionTimeMs: number,
+): Promise<ProtectedQueryResult> {
+  const raw = errorMessage(err);
+  const message = sanitizeErrorMessage(raw, ctx.policy);
+  const clientGuard = err instanceof ClientGuardTimeoutError;
+  const timedOut = clientGuard || TIMEOUT_ERROR.test(raw);
+
+  await writeAuditLog(ctx, {
+    query: sql,
+    executionTimeMs,
+    rowCount: null,
+    status: timedOut ? "timeout" : "error",
+    error: message,
+  });
+
+  const hint = timedOut
+    ? timeoutHint(timeoutMs, clientGuard)
+    : (driverErrorHint(raw, ctx.engine) ?? errorHint(raw, ctx.engine));
+  const details = timedOut
+    ? {
+        timeout_ms: timeoutMs,
+        elapsed_ms: executionTimeMs,
+        cancelled_by: clientGuard ? ("client_guard" as const) : ("database" as const),
+      }
+    : {};
+  return { ...errorResult(message, hint, ctx.policy.mode, details), executionTimeMs };
+}
+
+function totalHint(total: { rows: number | null; note: string | null }, returned: number): string {
+  if (total.rows !== null) return ` ${total.rows} row(s) match in total; ${returned} returned.`;
+  return total.note ? ` ${total.note}` : "";
+}
+
+interface SuccessInput {
+  /** The SQL that ran, with its row cap applied. */
+  sql: string;
+  /** The caller's SQL, used to count the full result when requested. */
+  query: string;
+  result: DetailedResult<Record<string, unknown>>;
+  analysis: ExecutedQueryAnalysis;
+  effectiveLimit: number;
+  executionTimeMs: number;
+  timeoutMs: number;
+  includeTotal: boolean;
+}
+
+/** Applies the privacy policy and size cap to the rows, records the run, and builds the payload. */
+async function buildSuccessResult(
+  ctx: QueryContext,
+  input: SuccessInput,
+): Promise<ProtectedQueryResult> {
+  const { policy } = ctx;
+  const fetchedRows = input.result.rows.map((item) => toJsonSafe(item) as Record<string, unknown>);
+  const rowsTruncated = fetchedRows.length > input.effectiveLimit;
+  const sanitized = sanitizeResult(
+    policy,
+    fetchedRows.slice(0, input.effectiveLimit),
+    input.result.fields,
+    input.analysis,
+  );
+  const sized = capResponseSize(sanitized.rows, policy.limits.maxResponseBytes);
+  const truncatedBy = sized.truncated ? "response_size" : rowsTruncated ? "rows" : null;
+  const summary = auditSummary(sanitized.report, truncatedBy);
+
+  await writeAuditLog(ctx, {
+    query: input.sql,
+    executionTimeMs: input.executionTimeMs,
+    rowCount: sized.rows.length,
+    status: "success",
+    error: null,
+    privacySummary: JSON.stringify(summary),
+  });
 
   const privacy: PrivacyPayloadSummary = {
     mode: policy.mode,
@@ -430,16 +446,12 @@ export async function runProtectedQuery(
     masked_values: summary.masked_values,
     value_detections: summary.value_detections,
   };
-  const total = options.includeTotal
-    ? await countMatchingRows(row, engine, query, timeoutMs)
+  const total = input.includeTotal
+    ? await countMatchingRows(ctx.connection, ctx.engine, input.query, input.timeoutMs)
     : { rows: null, note: null };
-  const baseHint = successHint(sized.rows.length, truncatedBy, effectiveLimit, policy, privacy);
-  const totalHint =
-    total.rows !== null
-      ? ` ${total.rows} row(s) match in total; ${sized.rows.length} returned.`
-      : total.note
-        ? ` ${total.note}`
-        : "";
+  const hint =
+    successHint(sized.rows.length, truncatedBy, input.effectiveLimit, policy, privacy) +
+    totalHint(total, sized.rows.length);
 
   return {
     payload: {
@@ -447,17 +459,103 @@ export async function runProtectedQuery(
       truncated: truncatedBy !== null,
       // Explicit pagination signals. The total is computed only when asked (include_total), so
       // has_more is the reliable way to tell a complete result from one that stopped at a limit.
-      row_limit: effectiveLimit,
+      row_limit: input.effectiveLimit,
       has_more: truncatedBy !== null,
       complete: truncatedBy === null,
       total_rows: total.rows,
       columns: sanitized.columns,
       rows: sized.rows,
       privacy,
-      hint: baseHint + totalHint,
+      hint,
     },
     isError: false,
     report: sanitized.report,
-    executionTimeMs,
+    executionTimeMs: input.executionTimeMs,
   };
+}
+
+/**
+ * The single path from a database to an AI client: validate, cap the rows, run under a timeout,
+ * then apply the privacy policy. Every outcome is written to the audit log.
+ */
+export async function runProtectedQuery(
+  id: string,
+  query: string,
+  limit: number | undefined,
+  options: ProtectedQueryOptions,
+): Promise<ProtectedQueryResult> {
+  const [connection] = await db
+    .select()
+    .from(databaseConnections)
+    .where(eq(databaseConnections.id, id));
+  if (!connection) {
+    return errorResult(
+      `Database "${id}" not found.`,
+      "Call list_databases to get valid database_id values.",
+    );
+  }
+  if (connection.status !== "enabled") {
+    return errorResult(
+      `Database "${connection.name}" is disabled.`,
+      "Ask the user to enable the database in DB MCP (Connections) before querying.",
+    );
+  }
+
+  const engine = connection.type as DbEngineType;
+  const policy = options.policy ?? (await getGlobalPolicy());
+  // Only AI client queries are attributed; the app's preview runs outside an MCP request.
+  const client = options.source === "mcp" ? currentMcpClient() : null;
+  const ctx: QueryContext = {
+    connection,
+    engine,
+    policy,
+    source: options.source,
+    client: { clientName: client?.name ?? null, clientVersion: client?.version ?? null },
+  };
+
+  const readOnlyProblem = readOnlyViolation(query, engine);
+  if (readOnlyProblem !== null) {
+    return reject(ctx, query, readOnlyProblem, readOnlyHint(engine), false);
+  }
+
+  const analysis = analyzeQuery(query, engine, policy);
+  if (!analysis.ok) return reject(ctx, query, analysis.error, analysis.hint, true);
+
+  // Constructs the engine is known to reject are reported here, before a round trip.
+  const lint = lintQuery(query, engine);
+  if (lint) return reject(ctx, query, lint.error, lint.hint, false);
+
+  const effectiveLimit = Math.min(limit ?? MAX_ROWS, policy.limits.maxRows);
+  let sql: string;
+  try {
+    sql = applyRowCap(query, effectiveLimit + 1, engine);
+  } catch (err) {
+    return reject(
+      ctx,
+      query,
+      errorMessage(err),
+      "Rewrite the query with one LIMIT clause, for example LIMIT 100 or LIMIT 100 OFFSET 0.",
+      false,
+    );
+  }
+
+  const timeoutMs = clampTimeoutMs(options.timeoutMs, policy.limits.timeoutMs);
+  const start = Date.now();
+  let result: DetailedResult<Record<string, unknown>>;
+  try {
+    result = await executeWithGuard(connection, sql, timeoutMs);
+  } catch (err) {
+    return reportExecutionFailure(ctx, sql, err, timeoutMs, Date.now() - start);
+  }
+
+  return buildSuccessResult(ctx, {
+    sql,
+    query,
+    result,
+    analysis,
+    effectiveLimit,
+    executionTimeMs: Date.now() - start,
+    timeoutMs,
+    includeTotal: options.includeTotal ?? false,
+  });
 }

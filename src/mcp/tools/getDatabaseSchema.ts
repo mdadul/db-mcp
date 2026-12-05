@@ -109,11 +109,7 @@ export async function getDatabaseSchema(databaseId: string, filter?: string): Pr
       table_count: 0,
       tables: [],
       ...(closest.length > 0 ? { closest_matches: closest } : {}),
-      hint: filter
-        ? closest.length > 0
-          ? `No table matches "${filter}". Closest names: ${closest.join(", ")}. Check the spelling, or call get_database_schema without a filter to list all tables.`
-          : `No tables matching "${filter}". Try a broader filter or omit it to list all tables.`
-        : `No tables found in database "${conn.name}".`,
+      hint: noMatchHint(conn.name, filter, closest),
     });
   }
 
@@ -128,4 +124,12 @@ export async function getDatabaseSchema(databaseId: string, filter?: string): Pr
       ? "Some tables matched approximately (see match_score). Confirm the name before calling get_table_schema. Use get_table_schema to inspect columns, indexes, and foreign keys."
       : "Use get_table_schema to inspect columns, indexes, and foreign keys for a specific table.",
   });
+}
+
+function noMatchHint(databaseName: string, filter: string | undefined, closest: string[]): string {
+  if (!filter) return `No tables found in database "${databaseName}".`;
+  if (closest.length > 0) {
+    return `No table matches "${filter}". Closest names: ${closest.join(", ")}. Check the spelling, or call get_database_schema without a filter to list all tables.`;
+  }
+  return `No tables matching "${filter}". Try a broader filter or omit it to list all tables.`;
 }

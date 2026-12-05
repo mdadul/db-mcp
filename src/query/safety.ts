@@ -131,7 +131,7 @@ export function maskNonCode(query: string, dbType: DbType = "postgresql"): strin
 }
 
 /** Index just past the quote that closes the literal starting at `start`. */
-function closingQuoteEnd(query: string, start: number, backslashEscapes: boolean): number {
+export function closingQuoteEnd(query: string, start: number, backslashEscapes: boolean): number {
   const quote = query[start];
   let j = start + 1;
   while (j < query.length) {
@@ -154,11 +154,52 @@ function closingQuoteEnd(query: string, start: number, backslashEscapes: boolean
 }
 
 const TOP_LEVEL_LIMIT = /\bLIMIT\b/gi;
+const FETCH_FIRST = /\bFETCH\s+(FIRST|NEXT)\b/i;
 const LIMIT_CLAUSE = /^LIMIT\s+(?:(\d+)\s*,\s*(\d+)|(ALL|\d+)(?:\s+OFFSET\s+(\d+))?)\s*$/i;
 
-/** Number of top-level LIMIT keywords in a SQL statement (subquery and literal LIMITs do not count). */
-function countTopLevelLimits(query: string, dbType: DbType): number {
-  return [...maskNonCode(query, dbType).matchAll(TOP_LEVEL_LIMIT)].length;
+/** A statement without trailing semicolons, and where its top-level LIMIT keyword sits. */
+interface LimitScan {
+  statement: string;
+  /** Number of top-level LIMIT keywords. Subquery and literal LIMITs do not count. */
+  limitCount: number;
+  /** Index of the top-level LIMIT keyword in `statement`; -1 when there is none. */
+  limitStart: number;
+  hasFetchFirst: boolean;
+}
+
+function scanLimit(query: string, dbType: DbType): LimitScan {
+  const statement = query.trim().replace(/;+$/, "").trimEnd();
+  const masked = maskNonCode(statement, dbType);
+  const limits = [...masked.matchAll(TOP_LEVEL_LIMIT)];
+  return {
+    statement,
+    limitCount: limits.length,
+    limitStart: limits[0]?.index ?? -1,
+    hasFetchFirst: FETCH_FIRST.test(masked),
+  };
+}
+
+/** Matches the LIMIT clause that starts at `start`, or returns null when its form is unsupported. */
+function matchLimitClause(statement: string, start: number): RegExpExecArray | null {
+  return LIMIT_CLAUSE.exec(statement.slice(start).trim());
+}
+
+/** Rewrites the LIMIT clause at `start` so it returns at most `cap` rows. Keeps any OFFSET. */
+function capLimitClause(statement: string, start: number, cap: number): string {
+  const match = matchLimitClause(statement, start);
+  if (!match) {
+    throw new Error(
+      "Unsupported LIMIT clause. Use LIMIT <number> or LIMIT <number> OFFSET <number>.",
+    );
+  }
+  const head = statement.slice(0, start);
+  if (match[1] !== undefined) {
+    // MySQL form: LIMIT <offset>, <count>
+    return `${head}LIMIT ${match[1]}, ${Math.min(Number(match[2]), cap)}`;
+  }
+  const count = String(match[3]).toUpperCase() === "ALL" ? cap : Math.min(Number(match[3]), cap);
+  const offset = match[4] !== undefined ? ` OFFSET ${match[4]}` : "";
+  return `${head}LIMIT ${count}${offset}`;
 }
 
 /**
@@ -170,44 +211,22 @@ export function capRowCount(query: string, cap: number, dbType: DbType = "postgr
   if (dbType === "mongodb") {
     throw new Error("capRowCount is for SQL. Use the MongoDB DSL limit instead.");
   }
-  const trimmed = query.trim().replace(/;+$/, "").trimEnd();
-  const masked = maskNonCode(trimmed, dbType);
-  if (/\bFETCH\s+(FIRST|NEXT)\b/i.test(masked)) {
+  const scan = scanLimit(query, dbType);
+  if (scan.hasFetchFirst) {
     throw new Error("FETCH FIRST is not supported. Use LIMIT <number> instead.");
   }
-
-  const limits = [...masked.matchAll(TOP_LEVEL_LIMIT)];
-  if (limits.length > 1) {
+  if (scan.limitCount > 1) {
     throw new Error("Only one top-level LIMIT clause is allowed.");
   }
 
-  let result: string;
-  if (limits.length === 0) {
-    // A newline keeps a trailing -- comment from swallowing the appended clause.
-    result = `${trimmed}\nLIMIT ${cap}`;
-  } else {
-    const start = limits[0]?.index ?? 0;
-    const head = trimmed.slice(0, start);
-    const clause = trimmed.slice(start).trim();
-    const match = LIMIT_CLAUSE.exec(clause);
-    if (!match) {
-      throw new Error(
-        "Unsupported LIMIT clause. Use LIMIT <number> or LIMIT <number> OFFSET <number>.",
-      );
-    }
-    if (match[1] !== undefined) {
-      // MySQL form: LIMIT <offset>, <count>
-      result = `${head}LIMIT ${match[1]}, ${Math.min(Number(match[2]), cap)}`;
-    } else {
-      const count =
-        String(match[3]).toUpperCase() === "ALL" ? cap : Math.min(Number(match[3]), cap);
-      const offset = match[4] !== undefined ? ` OFFSET ${match[4]}` : "";
-      result = `${head}LIMIT ${count}${offset}`;
-    }
-  }
+  const result =
+    scan.limitCount === 0
+      ? // A newline keeps a trailing -- comment from swallowing the appended clause.
+        `${scan.statement}\nLIMIT ${cap}`
+      : capLimitClause(scan.statement, scan.limitStart, cap);
 
   // Defence in depth: the rewritten statement must have exactly one top-level LIMIT.
-  if (countTopLevelLimits(result, dbType) !== 1) {
+  if (scanLimit(result, dbType).limitCount !== 1) {
     throw new Error("Could not apply a single row limit to this query.");
   }
   return result;
@@ -243,19 +262,13 @@ export function injectLimit(
  */
 export function totalCountQuery(query: string, dbType: DbType = "postgresql"): string | null {
   if (dbType === "mongodb") return null;
-  const trimmed = query.trim().replace(/;+$/, "").trimEnd();
-  const masked = maskNonCode(trimmed, dbType);
-  if (/\bFETCH\s+(FIRST|NEXT)\b/i.test(masked)) return null;
+  const scan = scanLimit(query, dbType);
+  if (scan.hasFetchFirst || scan.limitCount > 1) return null;
 
-  const limits = [...masked.matchAll(TOP_LEVEL_LIMIT)];
-  if (limits.length > 1) return null;
-
-  let inner = trimmed;
-  if (limits.length === 1) {
-    const start = limits[0]?.index ?? 0;
-    const clause = trimmed.slice(start).trim();
-    if (!LIMIT_CLAUSE.test(clause)) return null;
-    inner = trimmed.slice(0, start).trimEnd();
+  let inner = scan.statement;
+  if (scan.limitCount === 1) {
+    if (!matchLimitClause(scan.statement, scan.limitStart)) return null;
+    inner = scan.statement.slice(0, scan.limitStart).trimEnd();
   }
   return `SELECT COUNT(*) AS total_rows FROM (\n${inner}\n) AS db_mcp_total`;
 }
