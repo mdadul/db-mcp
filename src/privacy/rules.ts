@@ -26,11 +26,6 @@ function lastSegment(name: string): string {
  * Compares a rule's table with a table seen in a query or result. Unqualified names on either
  * side match any schema, so a rule on "users" covers "public.users" and the reverse.
  */
-/** True when the table is in the global hidden-tables list. */
-export function isHiddenTable(hiddenTables: readonly string[], tableName: string): boolean {
-  return hiddenTables.some((hidden) => tableMatches(hidden, tableName));
-}
-
 export function tableMatches(ruleTable: string, actualTable: string): boolean {
   const rule = ruleTable.toLowerCase();
   const actual = actualTable.toLowerCase();
@@ -38,6 +33,16 @@ export function tableMatches(ruleTable: string, actualTable: string): boolean {
   if (!rule.includes(".") || !actual.includes("."))
     return lastSegment(rule) === lastSegment(actual);
   return false;
+}
+
+/** The table name without its schema, lower-cased. */
+export function unqualifiedName(name: string): string {
+  return lastSegment(name).toLowerCase();
+}
+
+/** True when the table is in the global hidden-tables list. */
+export function isHiddenTable(hiddenTables: readonly string[], tableName: string): boolean {
+  return hiddenTables.some((hidden) => tableMatches(hidden, tableName));
 }
 
 /**

@@ -5,7 +5,14 @@ import sqliteParser from "node-sql-parser/build/sqlite.js";
 
 import type { DbEngineType } from "../api/routes/databases/types.ts";
 import { categoryAction, PII_CATEGORIES, scansValues, type PrivacyPolicy } from "./policy.ts";
-import { ALLOW, decideColumn, strongest, tableMatches, type ColumnDecision } from "./rules.ts";
+import {
+  ALLOW,
+  decideColumn,
+  strongest,
+  tableMatches,
+  unqualifiedName,
+  type ColumnDecision,
+} from "./rules.ts";
 
 // ---------------------------------------------------------------------------
 // Dialect-aware SQL analysis for the privacy engine.
@@ -552,10 +559,8 @@ function metadataReferencesHiddenTable(query: string, hiddenTables: readonly str
       : identifier,
   );
   const identifierNames = new Set(normalized.map((identifier) => identifier.toLowerCase()));
-  return hiddenTables.some((table) => {
-    const unqualified = table.slice(table.lastIndexOf(".") + 1).toLowerCase();
-    return identifierNames.has(unqualified);
-  });
+  // Metadata statements carry no schema qualifier to compare, so the unqualified name decides.
+  return hiddenTables.some((table) => identifierNames.has(unqualifiedName(table)));
 }
 
 /**

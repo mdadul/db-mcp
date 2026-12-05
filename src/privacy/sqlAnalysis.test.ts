@@ -303,6 +303,13 @@ test("hidden table policies reject parse failures in every mode but do not chang
   );
 });
 
+test("a schema-qualified hidden table also blocks metadata that names its bare table", () => {
+  const hidden = withHiddenTables(balanced, ["analytics.secret_data"]);
+  assert.equal(analyzeQuery("DESCRIBE secret_data", "mysql", hidden).ok, false);
+  assert.equal(analyzeQuery("DESCRIBE analytics.secret_data", "mysql", hidden).ok, false);
+  assert.equal(analyzeQuery("DESCRIBE orders", "mysql", hidden).ok, true);
+});
+
 test("metadata statements cannot name hidden tables and SHOW TABLES is blocked", () => {
   const hidden = withHiddenTables(balanced, ["secret_data"]);
   for (const query of [

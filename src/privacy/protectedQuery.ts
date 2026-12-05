@@ -1,70 +1,38 @@
 import type { DbEngineType } from "../api/routes/databases/types.ts";
-import { db } from "../db/client.ts";
-import { sanitizeQuery, sanitizeToolArgs } from "../db/logToolCall.ts";
-import { queryLogs, type QueryLogStatus } from "../db/schema.ts";
 import { currentMcpClient } from "../mcp/clientIdentity.ts";
 import { driverErrorHint, lintQuery } from "../query/dialectLint.ts";
 import { toJsonSafe } from "../query/jsonSafe.ts";
 import { assertReadOnly, capRowCount, MAX_ROWS, totalCountQuery } from "../query/safety.ts";
-import { type EnabledConnection, findEnabledConnection } from "../services/connections.ts";
+import { findEnabledConnection, type EnabledConnection } from "../services/connections.ts";
 import { getExecutor } from "../services/connPool.ts";
 import type { DetailedResult } from "../services/dbExecutor.ts";
-import { clampTimeoutMs, LIMIT_BOUNDS } from "./constants.ts";
+import { writeAuditLog, type QueryContext } from "../services/queryAudit.ts";
+import { clampTimeoutMs } from "./constants.ts";
 import {
   auditSummary,
   capResponseSize,
   sanitizeErrorMessage,
   sanitizeResult,
-  type PrivacyAuditSummary,
   type PrivacyReport,
 } from "./engine.ts";
 import type { PrivacyMode, PrivacyPolicy } from "./policy.ts";
+import { errorHint, isTimeoutMessage, successHint, timeoutHint, totalHint } from "./queryHints.ts";
+import type { PrivacyPayloadSummary, QueryErrorPayload, QueryPayload } from "./queryPayload.ts";
 import { analyzeQuery, type QueryAnalysis } from "./sqlAnalysis.ts";
 import { getGlobalPolicy } from "./store.ts";
+
+export type {
+  PrivacyPayloadSummary,
+  QueryErrorPayload,
+  QueryPayload,
+  QuerySuccessPayload,
+} from "./queryPayload.ts";
 
 // ---------------------------------------------------------------------------
 // The single path by which query results reach an AI client. The MCP tool returns
 // `payload` as is, and the app's data preview shows the same payload, so the preview is
 // exactly what the AI would receive rather than an approximation.
 // ---------------------------------------------------------------------------
-
-export interface PrivacyPayloadSummary {
-  mode: PrivacyMode;
-  masked_columns: string[];
-  hashed_columns: string[];
-  blocked_columns: string[];
-  masked_values: number;
-  value_detections: PrivacyAuditSummary["value_detections"];
-}
-
-export interface QuerySuccessPayload {
-  row_count: number;
-  truncated: boolean;
-  /** Rows the query was allowed to return. The total number of matching rows is not computed. */
-  row_limit: number;
-  /** True when more rows matched than were returned (row limit or response size). */
-  has_more: boolean;
-  /** True only when every matching row is in `rows`. */
-  complete: boolean;
-  /** Total matching rows, or null unless the caller asked for it (include_total) and it finished. */
-  total_rows: number | null;
-  columns: string[];
-  rows: Record<string, unknown>[];
-  privacy: PrivacyPayloadSummary;
-  hint: string;
-}
-
-export interface QueryErrorPayload {
-  error: string;
-  hint: string;
-  privacy?: { mode: PrivacyMode };
-  /** Set on timeouts: the timeout that applied, how long the query ran, and what stopped it. */
-  timeout_ms?: number;
-  elapsed_ms?: number;
-  cancelled_by?: "database" | "client_guard";
-}
-
-export type QueryPayload = QuerySuccessPayload | QueryErrorPayload;
 
 export interface ProtectedQueryResult {
   payload: QueryPayload;
@@ -143,74 +111,6 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   ]).finally(() => clearTimeout(timer));
 }
 
-/** Client-side race, PostgreSQL statement_timeout, MySQL MAX_EXECUTION_TIME, MongoDB maxTimeMS. */
-const TIMEOUT_ERROR =
-  /timed out|time ?out|statement timeout|max_execution_time|maximum statement execution time|exceeded time limit|MaxTimeMSExpired/i;
-
-function errorHint(message: string, engine: DbEngineType): string {
-  if (TIMEOUT_ERROR.test(message))
-    return "The query exceeded this connection's execution time limit. Narrow it with filters or a smaller result set.";
-  if (engine === "mongodb")
-    return "Check your collection name and filter syntax. Use get_table_schema to see inferred fields and indexes.";
-  return "Check SQL syntax and table and column names. If get_table_schema also fails, read the columns from information_schema.columns with execute_read_query.";
-}
-
-function timeoutHint(timeoutMs: number, clientGuard: boolean): string {
-  const seconds = timeoutMs / 1000;
-  const next = `Narrow it with a WHERE filter or an earlier aggregate, or pass a larger timeout_ms (max ${LIMIT_BOUNDS.timeoutMs.max}).`;
-  return clientGuard
-    ? `The database did not return within ${seconds}s, and the query may still be running on the server. ${next}`
-    : `The database cancelled the query after ${seconds}s. ${next}`;
-}
-
-function successHint(
-  rowCount: number,
-  truncatedBy: "rows" | "response_size" | null,
-  effectiveLimit: number,
-  policy: PrivacyPolicy,
-  privacy: PrivacyPayloadSummary,
-): string {
-  const parts: string[] = [];
-  if (truncatedBy === "rows") {
-    parts.push(
-      `Results capped at ${effectiveLimit} rows (the global policy allows up to ${policy.limits.maxRows} per query). More rows exist than were returned. Narrow the window (for example one month at a time) or add a WHERE clause, or pass include_total for the exact count.`,
-    );
-  } else if (truncatedBy === "response_size") {
-    parts.push(
-      `Results cut to ${rowCount} row(s) to stay under the global ${Math.round(policy.limits.maxResponseBytes / 1024)} KB response limit. Select fewer columns or add filters.`,
-    );
-  } else {
-    parts.push(
-      `Query returned ${rowCount} row(s). Use get_table_schema to explore table structure.`,
-    );
-  }
-  const protectedColumns = [
-    ...privacy.masked_columns.map((name) => `${name} (masked)`),
-    ...privacy.hashed_columns.map((name) => `${name} (hashed)`),
-    ...privacy.blocked_columns.map((name) => `${name} (blocked, masked)`),
-  ];
-  const detections = Object.values(privacy.value_detections).reduce(
-    (sum, count) => sum + (count ?? 0),
-    0,
-  );
-  if (protectedColumns.length > 0 || detections > 0) {
-    const details = [
-      protectedColumns.length > 0 ? `columns: ${protectedColumns.join(", ")}` : null,
-      detections > 0 ? `${detections} sensitive value(s) redacted inside other columns` : null,
-    ]
-      .filter(Boolean)
-      .join("; ");
-    parts.push(
-      `The global ${privacy.mode} privacy policy protected some data (${details}).${
-        privacy.hashed_columns.length > 0
-          ? " Hashed values are consistent across queries, so they still work for grouping and comparisons."
-          : ""
-      } Do not try to recover protected values; if the originals are needed, ask the user to change the policy in DB MCP Settings.`,
-    );
-  }
-  return parts.join(" ");
-}
-
 /**
  * Counts every row the query would return without its LIMIT. Runs under the same timeout, so a
  * count that does not finish reports a note instead of a number.
@@ -250,55 +150,6 @@ async function countMatchingRows(
 }
 
 type ExecutedQueryAnalysis = Extract<QueryAnalysis, { ok: true }>;
-
-/** Everything a single query run needs besides its SQL text. */
-interface QueryContext {
-  connection: EnabledConnection;
-  engine: DbEngineType;
-  policy: PrivacyPolicy;
-  source: ProtectedQueryOptions["source"];
-  client: { clientName: string | null; clientVersion: string | null };
-}
-
-interface AuditEntry {
-  /** Raw SQL or MongoDB DSL. It is sanitised before it is stored. */
-  query: string;
-  executionTimeMs: number;
-  rowCount: number | null;
-  status: QueryLogStatus;
-  error: string | null;
-  privacySummary?: string | null;
-}
-
-/**
- * Records one attempt in the audit log. A failed write must never change the query's result, so
- * the error is reported to the console and otherwise ignored.
- */
-async function writeAuditLog(ctx: QueryContext, entry: AuditEntry): Promise<void> {
-  const storedQuery =
-    ctx.engine === "mongodb" ? (sanitizeToolArgs(entry.query) ?? "") : sanitizeQuery(entry.query);
-  await db
-    .insert(queryLogs)
-    .values({
-      databaseConnectionId: ctx.connection.id,
-      query: storedQuery,
-      executionTimeMs: entry.executionTimeMs,
-      rowCount: entry.rowCount,
-      status: entry.status,
-      error: entry.error,
-      source: ctx.source,
-      clientName: ctx.client.clientName,
-      clientVersion: ctx.client.clientVersion,
-      privacyMode: ctx.policy.mode,
-      privacySummary: entry.privacySummary ?? null,
-    })
-    .catch((err) =>
-      console.error(
-        "Failed to persist query audit log",
-        err instanceof Error ? err.message : "unknown error",
-      ),
-    );
-}
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -364,7 +215,7 @@ async function reportExecutionFailure(
   const raw = errorMessage(err);
   const message = sanitizeErrorMessage(raw, ctx.policy);
   const clientGuard = err instanceof ClientGuardTimeoutError;
-  const timedOut = clientGuard || TIMEOUT_ERROR.test(raw);
+  const timedOut = clientGuard || isTimeoutMessage(raw);
 
   await writeAuditLog(ctx, {
     query: sql,
@@ -382,11 +233,6 @@ async function reportExecutionFailure(
     ? { timeout_ms: timeoutMs, elapsed_ms: executionTimeMs, cancelled_by: cancelledBy }
     : {};
   return { ...errorResult(message, hint, ctx.policy.mode, details), executionTimeMs };
-}
-
-function totalHint(total: { rows: number | null; note: string | null }, returned: number): string {
-  if (total.rows !== null) return ` ${total.rows} row(s) match in total; ${returned} returned.`;
-  return total.note ? ` ${total.note}` : "";
 }
 
 interface SuccessInput {

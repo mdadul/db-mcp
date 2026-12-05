@@ -3,19 +3,8 @@ import { isHiddenTable } from "../../privacy/rules.ts";
 import { getGlobalPolicy } from "../../privacy/store.ts";
 import { findEnabledConnection } from "../../services/connections.ts";
 import { getExecutor } from "../../services/connPool.ts";
+import { normalizeTableRows, type TableRow } from "./tableRows.ts";
 import { searchTables } from "./tableSearch.ts";
-
-interface TableEntry {
-  table_name: string;
-  table_type: string | null;
-}
-
-function hasTableName(entry: {
-  table_name: string | null;
-  table_type: string | null;
-}): entry is TableEntry {
-  return typeof entry.table_name === "string" && entry.table_name.length > 0;
-}
 
 export async function getDatabaseSchema(databaseId: string, filter?: string): Promise<string> {
   const lookup = await findEnabledConnection(databaseId);
@@ -25,13 +14,6 @@ export async function getDatabaseSchema(databaseId: string, filter?: string): Pr
   const policy = await getGlobalPolicy();
 
   const executor = await getExecutor(conn.id, conn);
-
-  interface TableRow {
-    table_name?: string | null;
-    TABLE_NAME?: string | null;
-    table_type?: string | null;
-    TABLE_TYPE?: string | null;
-  }
 
   let tables: TableRow[] = [];
 
@@ -76,12 +58,7 @@ export async function getDatabaseSchema(databaseId: string, filter?: string): Pr
     return JSON.stringify({ error: cleanMsg, database: conn.name, type: conn.type, tables: [] });
   }
 
-  const normalizedTables = tables
-    .map((t) => ({
-      table_name: t?.table_name ?? t?.TABLE_NAME ?? null,
-      table_type: t?.table_type ?? t?.TABLE_TYPE ?? null,
-    }))
-    .filter(hasTableName);
+  const normalizedTables = normalizeTableRows(tables);
 
   const visibleTables = normalizedTables.filter(
     (table) => !isHiddenTable(policy.hiddenTables, table.table_name),

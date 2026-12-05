@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 import { logToolCall } from "../db/logToolCall.ts";
@@ -28,6 +29,44 @@ const SERVER_INSTRUCTIONS =
   "Results are privacy-filtered: check the privacy field and the has_more and row_limit fields before concluding a result is complete. " +
   "Query timestamps are whatever the database stores; check the column comment or ask the user for the timezone before comparing dates.";
 
+/** What a tool returns to the client: text, and whether it reports a failure. */
+interface ToolOutcome {
+  text: string;
+  isError: boolean;
+}
+
+const INTERNAL_FAILURE = JSON.stringify({
+  error: "The request could not be completed.",
+  hint: "Check the database_id with list_databases and try again. If it keeps failing, ask the user to test the connection in DB MCP.",
+});
+
+/**
+ * Runs one tool call and records it in the activity log. A thrown error is logged as a failure and
+ * answered with a generic message: raw driver errors can contain row values, so they are never
+ * echoed to the client.
+ */
+async function withActivityLog(
+  tool: string,
+  databaseId: string | undefined,
+  args: Record<string, unknown>,
+  run: () => Promise<ToolOutcome>,
+): Promise<CallToolResult> {
+  try {
+    const outcome = await run();
+    logToolCall(tool, outcome.isError ? "error" : "success", databaseId, args);
+    return {
+      ...(outcome.isError ? { isError: true } : {}),
+      content: [{ type: "text", text: outcome.text }],
+    };
+  } catch (err) {
+    logToolCall(tool, "error", databaseId, args);
+    console.error(`[MCP] ${tool} failed`, err instanceof Error ? err.name : "unknown");
+    return { isError: true, content: [{ type: "text", text: INTERNAL_FAILURE }] };
+  }
+}
+
+const ok = (text: string): ToolOutcome => ({ text, isError: false });
+
 function registerTools(server: McpServer) {
   server.registerTool(
     "list_databases",
@@ -36,10 +75,7 @@ function registerTools(server: McpServer) {
         "Start here. List all enabled databases DB MCP can query. Each result includes 'database_id' (use this in other tool calls), 'name', 'type' (postgresql|mysql|sqlite|redshift|mongodb), and 'database_name'.",
       inputSchema: {},
     },
-    async () => {
-      logToolCall("list_databases", "success", undefined, {});
-      return { content: [{ type: "text", text: await listDatabases() }] };
-    },
+    () => withActivityLog("list_databases", undefined, {}, async () => ok(await listDatabases())),
   );
 
   server.registerTool(
@@ -57,10 +93,10 @@ function registerTools(server: McpServer) {
           ),
       },
     },
-    async ({ database_id, filter }) => {
-      logToolCall("get_database_schema", "success", database_id, { database_id, filter });
-      return { content: [{ type: "text", text: await getDatabaseSchema(database_id, filter) }] };
-    },
+    ({ database_id, filter }) =>
+      withActivityLog("get_database_schema", database_id, { database_id, filter }, async () =>
+        ok(await getDatabaseSchema(database_id, filter)),
+      ),
   );
 
   server.registerTool(
@@ -72,10 +108,10 @@ function registerTools(server: McpServer) {
         table_name: z.string().describe("The table name."),
       },
     },
-    async ({ database_id, table_name }) => {
-      logToolCall("get_table_schema", "success", database_id, { database_id, table_name });
-      return { content: [{ type: "text", text: await getTableSchema(database_id, table_name) }] };
-    },
+    ({ database_id, table_name }) =>
+      withActivityLog("get_table_schema", database_id, { database_id, table_name }, async () =>
+        ok(await getTableSchema(database_id, table_name)),
+      ),
   );
 
   server.registerTool(
@@ -110,45 +146,20 @@ function registerTools(server: McpServer) {
           ),
       },
     },
-    async ({ database_id, query, limit, timeout_ms, include_total }) => {
-      try {
-        const { payload, isError } = await executeReadQuery(database_id, query, {
-          limit,
-          timeoutMs: timeout_ms,
-          includeTotal: include_total,
-        });
-        logToolCall("execute_read_query", isError ? "error" : "success", database_id, {
-          database_id,
-          query,
-          limit,
-          timeout_ms,
-          include_total,
-        });
-        return {
-          ...(isError ? { isError: true } : {}),
-          content: [{ type: "text", text: JSON.stringify(payload) }],
-        };
-      } catch (err) {
-        logToolCall("execute_read_query", "error", database_id, { database_id, query, limit });
-        // Never echo a raw driver error: it can contain row values.
-        console.error(
-          "[MCP] execute_read_query failed",
-          err instanceof Error ? err.name : "unknown",
-        );
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                error: "The query could not be run.",
-                hint: "Check the database_id with list_databases and try again. If it keeps failing, ask the user to test the connection in DB MCP.",
-              }),
-            },
-          ],
-        };
-      }
-    },
+    ({ database_id, query, limit, timeout_ms, include_total }) =>
+      withActivityLog(
+        "execute_read_query",
+        database_id,
+        { database_id, query, limit, timeout_ms, include_total },
+        async () => {
+          const { payload, isError } = await executeReadQuery(database_id, query, {
+            limit,
+            timeoutMs: timeout_ms,
+            includeTotal: include_total,
+          });
+          return { text: JSON.stringify(payload), isError };
+        },
+      ),
   );
 }
 
