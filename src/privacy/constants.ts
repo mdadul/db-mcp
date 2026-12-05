@@ -71,6 +71,15 @@ export const LIMIT_BOUNDS = {
   timeoutMs: { min: 1000, max: 120_000, default: 10_000 },
 } as const;
 
+/**
+ * Timeout requested by a caller (for example an MCP tool's timeout_ms), clamped to the range the
+ * global policy allows. Falls back to the policy's timeout when no value is requested.
+ */
+export function clampTimeoutMs(requested: number | undefined, policyDefault: number): number {
+  const { min, max } = LIMIT_BOUNDS.timeoutMs;
+  return Math.min(Math.max(requested ?? policyDefault, min), max);
+}
+
 /** Maximum manual column rules in the global policy. */
 export const MAX_COLUMN_RULES = 500;
 

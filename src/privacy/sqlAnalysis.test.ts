@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { DbEngineType } from "../api/routes/databases/types.ts";
+import type { DbEngineType } from "@server/api/routes/databases/types.ts";
+
 import {
   policyFromStorage,
   type ColumnRule,
@@ -303,6 +304,13 @@ test("hidden table policies reject parse failures in every mode but do not chang
   );
 });
 
+test("a schema-qualified hidden table also blocks metadata that names its bare table", () => {
+  const hidden = withHiddenTables(balanced, ["analytics.secret_data"]);
+  assert.equal(analyzeQuery("DESCRIBE secret_data", "mysql", hidden).ok, false);
+  assert.equal(analyzeQuery("DESCRIBE analytics.secret_data", "mysql", hidden).ok, false);
+  assert.equal(analyzeQuery("DESCRIBE orders", "mysql", hidden).ok, true);
+});
+
 test("metadata statements cannot name hidden tables and SHOW TABLES is blocked", () => {
   const hidden = withHiddenTables(balanced, ["secret_data"]);
   for (const query of [
@@ -471,4 +479,17 @@ test("functions that run SQL from strings, export tables or read files are rejec
     false,
     "ordinary functions",
   );
+});
+
+test("strict mode hint says the privacy mode is global and offers a rewrite", () => {
+  const strictPolicy = policyFromStorage("strict", null);
+  const result = analyzeQuery(
+    "SELECT status, region, COUNT(*) FROM runs GROUP BY GROUPING SETS ((status), (region), ())",
+    "postgresql",
+    strictPolicy,
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.hint, /global, not per connection/);
+  assert.match(result.hint, /UNION ALL/);
+  assert.doesNotMatch(result.hint, /this connection/);
 });

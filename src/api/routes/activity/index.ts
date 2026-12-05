@@ -1,12 +1,12 @@
 import { zValidator } from "@hono/zod-validator";
+import { db } from "@server/db/client.ts";
+import { sanitizeToolArgs } from "@server/db/logToolCall.ts";
+import { databaseConnections, queryLogs, toolCalls } from "@server/db/schema.ts";
+import { describeMcpClient } from "@server/mcp/clientCatalog.ts";
+import { PII_CATEGORIES, type PrivacyAuditSummary } from "@server/privacy/constants.ts";
 import { and, count, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 
-import { db } from "../../../db/client.ts";
-import { sanitizeToolArgs } from "../../../db/logToolCall.ts";
-import { databaseConnections, queryLogs, toolCalls } from "../../../db/schema.ts";
-import { describeMcpClient } from "../../../mcp/clientCatalog.ts";
-import { PII_CATEGORIES, type PrivacyAuditSummary } from "../../../privacy/constants.ts";
 import { toCsv } from "./csv.ts";
 import { activityExportSchema, activityQuerySchema, type ActivityFilters } from "./schema.ts";
 

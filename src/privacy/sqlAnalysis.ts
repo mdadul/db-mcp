@@ -1,11 +1,18 @@
+import type { DbEngineType } from "@server/api/routes/databases/types.ts";
 import mysqlParser from "node-sql-parser/build/mysql.js";
 import postgresParser from "node-sql-parser/build/postgresql.js";
 import redshiftParser from "node-sql-parser/build/redshift.js";
 import sqliteParser from "node-sql-parser/build/sqlite.js";
 
-import type { DbEngineType } from "../api/routes/databases/types.ts";
 import { categoryAction, PII_CATEGORIES, scansValues, type PrivacyPolicy } from "./policy.ts";
-import { ALLOW, decideColumn, strongest, tableMatches, type ColumnDecision } from "./rules.ts";
+import {
+  ALLOW,
+  decideColumn,
+  strongest,
+  tableMatches,
+  unqualifiedName,
+  type ColumnDecision,
+} from "./rules.ts";
 
 // ---------------------------------------------------------------------------
 // Dialect-aware SQL analysis for the privacy engine.
@@ -535,7 +542,7 @@ function strictParseFailure(): QueryAnalysis {
   return {
     ok: false,
     error: "Strict privacy mode could not analyze this query, so it was not run.",
-    hint: "Rewrite it as a single plain SELECT (CTEs, joins and subqueries are fine), or ask the user to switch this connection to Balanced mode in DB MCP.",
+    hint: "The SQL parser could not read this statement. Simplify the syntax; for example, replace GROUPING SETS with a UNION ALL of separate GROUP BY queries. CTEs, joins, subqueries, window functions and ROLLUP are supported. The privacy mode is global, not per connection: to run this exact SQL, ask the user to change the mode to Balanced in DB MCP Settings.",
   };
 }
 
@@ -552,10 +559,8 @@ function metadataReferencesHiddenTable(query: string, hiddenTables: readonly str
       : identifier,
   );
   const identifierNames = new Set(normalized.map((identifier) => identifier.toLowerCase()));
-  return hiddenTables.some((table) => {
-    const unqualified = table.slice(table.lastIndexOf(".") + 1).toLowerCase();
-    return identifierNames.has(unqualified);
-  });
+  // Metadata statements carry no schema qualifier to compare, so the unqualified name decides.
+  return hiddenTables.some((table) => identifierNames.has(unqualifiedName(table)));
 }
 
 /**

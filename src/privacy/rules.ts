@@ -35,6 +35,16 @@ export function tableMatches(ruleTable: string, actualTable: string): boolean {
   return false;
 }
 
+/** The table name without its schema, lower-cased. */
+export function unqualifiedName(name: string): string {
+  return lastSegment(name).toLowerCase();
+}
+
+/** True when the table is in the global hidden-tables list. */
+export function isHiddenTable(hiddenTables: readonly string[], tableName: string): boolean {
+  return hiddenTables.some((hidden) => tableMatches(hidden, tableName));
+}
+
 /**
  * Manual rule for a column. A table-specific rule wins over a column-only rule; among rules of the
  * same kind the most restrictive wins. `tables` are the tables the column may come from.

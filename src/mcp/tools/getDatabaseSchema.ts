@@ -1,40 +1,20 @@
-import { eq } from "drizzle-orm";
+import { sanitizeErrorMessage } from "@server/privacy/engine.ts";
+import { isHiddenTable } from "@server/privacy/rules.ts";
+import { getGlobalPolicy } from "@server/privacy/store.ts";
+import { findEnabledConnection } from "@server/services/connections.ts";
+import { getExecutor } from "@server/services/connPool.ts";
 
-import { db } from "../../db/client.ts";
-import { databaseConnections } from "../../db/schema.ts";
-import { sanitizeErrorMessage } from "../../privacy/engine.ts";
-import { tableMatches } from "../../privacy/rules.ts";
-import { getGlobalPolicy } from "../../privacy/store.ts";
-import { getExecutor } from "../../services/connPool.ts";
-import type { DbConfig } from "../../services/dbExecutor.ts";
+import { normalizeTableRows, type TableRow } from "./tableRows.ts";
+import { searchTables } from "./tableSearch.ts";
 
 export async function getDatabaseSchema(databaseId: string, filter?: string): Promise<string> {
-  const [conn] = await db
-    .select()
-    .from(databaseConnections)
-    .where(eq(databaseConnections.id, databaseId));
-
-  if (!conn)
-    return JSON.stringify({
-      error: `Database "${databaseId}" not found.`,
-      hint: "Call list_databases to get valid database_id values.",
-    });
-  if (conn.status !== "enabled")
-    return JSON.stringify({
-      error: `Database "${conn.name}" is disabled.`,
-      hint: "Ask the user to enable the database in DB MCP (Connections) before querying.",
-    });
+  const lookup = await findEnabledConnection(databaseId);
+  if (!lookup.ok) return JSON.stringify({ error: lookup.error, hint: lookup.hint });
+  const conn = lookup.connection;
 
   const policy = await getGlobalPolicy();
 
-  const executor = await getExecutor(conn.id, conn as DbConfig);
-
-  interface TableRow {
-    table_name?: string | null;
-    TABLE_NAME?: string | null;
-    table_type?: string | null;
-    TABLE_TYPE?: string | null;
-  }
+  const executor = await getExecutor(conn.id, conn);
 
   let tables: TableRow[] = [];
 
@@ -79,44 +59,44 @@ export async function getDatabaseSchema(databaseId: string, filter?: string): Pr
     return JSON.stringify({ error: cleanMsg, database: conn.name, type: conn.type, tables: [] });
   }
 
-  const normalizedTables = tables
-    .map((t) => {
-      const tableName = t?.table_name ?? t?.TABLE_NAME ?? null;
-      const tableType = t?.table_type ?? t?.TABLE_TYPE ?? null;
-      return {
-        table_name: tableName,
-        table_type: tableType,
-      };
-    })
-    .filter((t) => typeof t.table_name === "string" && t.table_name.length > 0) as {
-    table_name: string;
-    table_type: string | null;
-  }[];
+  const normalizedTables = normalizeTableRows(tables);
 
-  const visibleTables = normalizedTables
-    .filter(
-      (table) => !policy.hiddenTables.some((hidden) => tableMatches(hidden, table.table_name)),
-    )
-    .filter((table) => !filter || table.table_name.toLowerCase().includes(filter.toLowerCase()));
+  const visibleTables = normalizedTables.filter(
+    (table) => !isHiddenTable(policy.hiddenTables, table.table_name),
+  );
 
-  if (visibleTables.length === 0) {
+  // Hidden tables are removed before ranking, so they can never appear as a suggestion either.
+  const { matches, suggestions } = searchTables(visibleTables, filter);
+
+  if (matches.length === 0) {
+    const closest = suggestions.map((t) => t.table_name);
     return JSON.stringify({
       database: conn.name,
       type: conn.type,
       table_count: 0,
       tables: [],
-      hint: filter
-        ? `No tables matching "${filter}". Try a broader filter or omit it to list all tables.`
-        : `No tables found in database "${conn.name}".`,
+      ...(closest.length > 0 ? { closest_matches: closest } : {}),
+      hint: noMatchHint(conn.name, filter, closest),
     });
   }
 
+  const approximate = matches.some((t) => t.match_score < 1);
   return JSON.stringify({
     database: conn.name,
     type: conn.type,
-    table_count: visibleTables.length,
-    tables: visibleTables,
-    table_names: visibleTables.map((t) => t.table_name),
-    hint: "Use get_table_schema to inspect columns, indexes, and foreign keys for a specific table.",
+    table_count: matches.length,
+    tables: matches,
+    table_names: matches.map((t) => t.table_name),
+    hint: approximate
+      ? "Some tables matched approximately (see match_score). Confirm the name before calling get_table_schema. Use get_table_schema to inspect columns, indexes, and foreign keys."
+      : "Use get_table_schema to inspect columns, indexes, and foreign keys for a specific table.",
   });
+}
+
+function noMatchHint(databaseName: string, filter: string | undefined, closest: string[]): string {
+  if (!filter) return `No tables found in database "${databaseName}".`;
+  if (closest.length > 0) {
+    return `No table matches "${filter}". Closest names: ${closest.join(", ")}. Check the spelling, or call get_database_schema without a filter to list all tables.`;
+  }
+  return `No tables matching "${filter}". Try a broader filter or omit it to list all tables.`;
 }

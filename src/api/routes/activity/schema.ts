@@ -1,3 +1,4 @@
+import { QUERY_LOG_STATUSES } from "@server/db/schema.ts";
 import { z } from "zod";
 
 const isoDate = z
@@ -10,7 +11,7 @@ const isoDate = z
 
 export const activityFilterSchema = z.object({
   databaseId: z.string().min(1).max(128).optional(),
-  status: z.enum(["success", "error", "timeout", "blocked"]).optional(),
+  status: z.enum(QUERY_LOG_STATUSES).optional(),
   tool: z.string().trim().min(1).max(128).optional(),
   source: z.enum(["mcp", "app"]).optional(),
   /** AI client name as reported in its MCP initialize request. */

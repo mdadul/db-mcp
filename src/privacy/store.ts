@@ -1,7 +1,7 @@
+import { db } from "@server/db/client.ts";
+import { privacyPolicy } from "@server/db/schema.ts";
 import { eq } from "drizzle-orm";
 
-import { db } from "../db/client.ts";
-import { privacyPolicy } from "../db/schema.ts";
 import { policyFromStorage, type PrivacyPolicy, type UpdatePrivacyInput } from "./policy.ts";
 
 /** Response of GET/PUT /api/privacy. Option lists live in ./constants.ts. */

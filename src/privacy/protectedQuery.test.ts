@@ -51,13 +51,13 @@ test("MCP results pass through the privacy policy and the preview shows the same
   `);
   external.close();
 
-  const { runMigrations } = await import("../db/runMigrations.ts");
+  const { runMigrations } = await import("@server/db/runMigrations.ts");
   await runMigrations();
-  const { app } = await import("../app.ts");
-  const { handleMcpRequest } = await import("../mcp/server.ts");
-  const { closeAll } = await import("../services/connPool.ts");
-  const { closeDb, db } = await import("../db/client.ts");
-  const { privacyPolicy, queryLogs } = await import("../db/schema.ts");
+  const { app } = await import("@server/app.ts");
+  const { handleMcpRequest } = await import("@server/mcp/server.ts");
+  const { closeAll } = await import("@server/services/connPool.ts");
+  const { closeDb, db } = await import("@server/db/client.ts");
+  const { privacyPolicy, queryLogs } = await import("@server/db/schema.ts");
   t.after(async () => {
     await closeAll();
     closeDb();
@@ -252,6 +252,38 @@ test("MCP results pass through the privacy policy and the preview shows the same
   });
   assert.equal((capped.payload as { row_count: number }).row_count, 2, "global row ceiling wins");
   assert.equal((capped.payload as { truncated: boolean }).truncated, true);
+  const cappedPayload = capped.payload as {
+    row_limit: number;
+    has_more: boolean;
+    complete: boolean;
+  };
+  assert.equal(cappedPayload.row_limit, 2, "row_limit reports the ceiling that applied");
+  assert.equal(cappedPayload.has_more, true, "has_more signals rows beyond the limit");
+  assert.equal(cappedPayload.complete, false, "a capped result is not complete");
+
+  // Constructs the engine cannot run are rejected before the round trip, with a placeholder hint.
+  const placeholder = await callTool(handleMcpRequest, "execute_read_query", {
+    database_id: connection.id,
+    query: "SELECT id FROM users WHERE name = '<customer_name>'",
+  });
+  assert.equal(placeholder.isError, true, "placeholder text is rejected");
+  assert.match(String(placeholder.payload.hint), /Replace the placeholder/);
+
+  // include_total returns the exact count of matching rows, not just the rows that fit the limit.
+  const counted = await callTool(handleMcpRequest, "execute_read_query", {
+    database_id: connection.id,
+    query: "SELECT id FROM users",
+    limit: 1,
+    include_total: true,
+  });
+  const totalQuery = await callTool(handleMcpRequest, "execute_read_query", {
+    database_id: connection.id,
+    query: "SELECT COUNT(*) AS n FROM users",
+  });
+  const expectedTotal = (totalQuery.payload as { rows: { n: number }[] }).rows[0]?.n;
+  assert.equal((counted.payload as { total_rows: number }).total_rows, Number(expectedTotal));
+  assert.equal((counted.payload as { row_count: number }).row_count, 1);
+  assert.match(String((counted.payload as { hint: string }).hint), /match in total/);
 
   // --- Audit log stores metadata, never values ---
   const logs = await db.select().from(queryLogs);

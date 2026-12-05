@@ -1,16 +1,21 @@
+import { db } from "@server/db/client.ts";
+import { sanitizeQuery, sanitizeToolArgs } from "@server/db/logToolCall.ts";
+import {
+  databaseConnections,
+  queryLogs,
+  toolCalls,
+  type DatabaseConnectionRow,
+} from "@server/db/schema.ts";
+import { NotFoundError, BadRequestError } from "@server/errors.ts";
+import { quoteIdentifier } from "@server/query/identifiers.ts";
+import { toJsonSafe } from "@server/query/jsonSafe.ts";
+import { assertReadOnly, injectLimit, MAX_ROWS, QUERY_TIMEOUT_MS } from "@server/query/safety.ts";
+import { getExecutor, removeConnection } from "@server/services/connPool.ts";
+import { decrypt, encrypt } from "@server/services/credentials.ts";
+import { createExecutor, type DbConfig } from "@server/services/dbExecutor.ts";
 import { desc, eq, sql } from "drizzle-orm";
 
-import { db } from "../../../db/client.ts";
-import { sanitizeQuery, sanitizeToolArgs } from "../../../db/logToolCall.ts";
-import { databaseConnections, queryLogs, toolCalls } from "../../../db/schema.ts";
-import { NotFoundError, BadRequestError } from "../../../errors.ts";
-import { quoteIdentifier } from "../../../query/identifiers.ts";
-import { toJsonSafe } from "../../../query/jsonSafe.ts";
-import { assertReadOnly, injectLimit, MAX_ROWS, QUERY_TIMEOUT_MS } from "../../../query/safety.ts";
-import { getExecutor, removeConnection } from "../../../services/connPool.ts";
-import { decrypt, encrypt } from "../../../services/credentials.ts";
-import { createExecutor, type DbConfig } from "../../../services/dbExecutor.ts";
-import { DB_ENGINE_TYPES } from "./types.ts";
+import { isDbEngineType } from "./types.ts";
 import type {
   CreateDatabaseInput,
   UpdateDatabaseInput,
@@ -30,13 +35,13 @@ import type {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-type Row = typeof databaseConnections.$inferSelect;
+type Row = DatabaseConnectionRow;
 
 function dbConfig(row: Row): DbConfig {
-  if (!(DB_ENGINE_TYPES as readonly string[]).includes(row.type)) {
+  if (!isDbEngineType(row.type)) {
     throw new BadRequestError(`Unsupported database engine "${row.type}"`);
   }
-  return { ...row, type: row.type as DbEngineType };
+  return { ...row, type: row.type };
 }
 
 /** Strip credentials and convert Date → ISO string for the API response. */
