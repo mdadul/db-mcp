@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { assertReadOnly, injectLimit, MAX_ROWS } from "./safety.ts";
+import { assertReadOnly, capRowCount, injectLimit, maskNonCode, MAX_ROWS } from "./safety.ts";
 
 describe("assertReadOnly", () => {
   const allowed = [
@@ -85,5 +85,98 @@ describe("injectLimit", () => {
   test("strips trailing semicolon before checking for existing LIMIT", () => {
     const result = injectLimit("SELECT * FROM t LIMIT 20;");
     assert.equal((result.match(/LIMIT/gi) ?? []).length, 1);
+  });
+});
+
+describe("capRowCount", () => {
+  test("appends a LIMIT on a new line so a trailing comment cannot swallow it", () => {
+    assert.equal(
+      capRowCount("SELECT * FROM t -- LIMIT 1000000", 101),
+      "SELECT * FROM t -- LIMIT 1000000\nLIMIT 101",
+    );
+  });
+
+  test("appends LIMIT after a trailing semicolon is stripped", () => {
+    assert.equal(capRowCount("SELECT 1;", 5), "SELECT 1\nLIMIT 5");
+  });
+
+  test("lowers an oversized LIMIT to the cap", () => {
+    assert.equal(
+      capRowCount("SELECT * FROM big LIMIT 1000000", 101),
+      "SELECT * FROM big LIMIT 101",
+    );
+  });
+
+  test("keeps a LIMIT that is already below the cap", () => {
+    assert.equal(capRowCount("SELECT * FROM big LIMIT 5", 101), "SELECT * FROM big LIMIT 5");
+  });
+
+  test("caps the MySQL offset form LIMIT <offset>, <count>", () => {
+    assert.equal(
+      capRowCount("SELECT * FROM big LIMIT 0, 1000000", 101, "mysql"),
+      "SELECT * FROM big LIMIT 0, 101",
+    );
+  });
+
+  test("replaces LIMIT ALL with the cap", () => {
+    assert.equal(
+      capRowCount("SELECT * FROM big LIMIT ALL", 101, "postgresql"),
+      "SELECT * FROM big LIMIT 101",
+    );
+  });
+
+  test("caps the count and keeps OFFSET", () => {
+    assert.equal(
+      capRowCount("SELECT * FROM big LIMIT 500 OFFSET 20", 101),
+      "SELECT * FROM big LIMIT 101 OFFSET 20",
+    );
+  });
+
+  test("a LIMIT inside a subquery does not count as the outer limit", () => {
+    assert.equal(
+      capRowCount("SELECT * FROM (SELECT * FROM big LIMIT 5) a CROSS JOIN big b", 101),
+      "SELECT * FROM (SELECT * FROM big LIMIT 5) a CROSS JOIN big b\nLIMIT 101",
+    );
+  });
+
+  test("a LIMIT inside a string literal or quoted identifier does not count", () => {
+    assert.equal(
+      capRowCount("SELECT 'LIMIT 1000000' AS \"LIMIT\" FROM t", 101),
+      "SELECT 'LIMIT 1000000' AS \"LIMIT\" FROM t\nLIMIT 101",
+    );
+  });
+
+  test("a LIMIT inside a WITH clause does not count as the outer limit", () => {
+    assert.equal(
+      capRowCount("WITH c AS (SELECT * FROM big LIMIT 9) SELECT * FROM c", 101),
+      "WITH c AS (SELECT * FROM big LIMIT 9) SELECT * FROM c\nLIMIT 101",
+    );
+  });
+
+  test("rejects two top-level LIMIT clauses", () => {
+    assert.throws(() => capRowCount("SELECT 1 LIMIT 5 LIMIT 6", 101), /one top-level LIMIT/);
+  });
+
+  test("rejects a LIMIT expression it cannot cap", () => {
+    assert.throws(
+      () => capRowCount("SELECT * FROM big LIMIT (SELECT 1000)", 101),
+      /Unsupported LIMIT/,
+    );
+  });
+
+  test("rejects FETCH FIRST", () => {
+    assert.throws(
+      () => capRowCount("SELECT * FROM big FETCH FIRST 5 ROWS ONLY", 101),
+      /FETCH FIRST/,
+    );
+  });
+});
+
+describe("maskNonCode", () => {
+  test("keeps length and blanks literals, comments and parenthesised text", () => {
+    const sql = "SELECT (1 LIMIT 2) 'x' FROM t -- LIMIT 3\nLIMIT 4";
+    const masked = maskNonCode(sql);
+    assert.equal(masked.length, sql.length);
+    assert.equal((masked.match(/\bLIMIT\b/gi) ?? []).length, 1);
   });
 });

@@ -6,7 +6,7 @@ import { sanitizeQuery, sanitizeToolArgs } from "../db/logToolCall.ts";
 import { databaseConnections, queryLogs } from "../db/schema.ts";
 import { currentMcpClient } from "../mcp/clientIdentity.ts";
 import { toJsonSafe } from "../query/jsonSafe.ts";
-import { assertReadOnly, injectLimit, MAX_ROWS } from "../query/safety.ts";
+import { assertReadOnly, capRowCount, injectLimit, MAX_ROWS } from "../query/safety.ts";
 import { getExecutor } from "../services/connPool.ts";
 import type { DbConfig, DetailedResult } from "../services/dbExecutor.ts";
 import {
@@ -74,6 +74,24 @@ function errorResult(error: string, hint: string, mode?: PrivacyMode): Protected
     report: null,
     executionTimeMs: 0,
   };
+}
+
+/**
+ * Makes the database itself stop at `cap` rows. MongoDB uses its DSL limit. SQL SELECT and
+ * WITH queries get a single top-level LIMIT. Other statements (SHOW, DESCRIBE, EXPLAIN) return
+ * metadata and are left alone.
+ */
+function applyRowCap(query: string, cap: number, engine: DbEngineType): string {
+  if (engine === "mongodb") {
+    // Cap a caller-supplied limit before fetching, not after.
+    const dsl = JSON.parse(injectLimit(query, cap, engine)) as { limit?: unknown };
+    if (typeof dsl.limit !== "number" || dsl.limit > cap || dsl.limit < 1) {
+      dsl.limit = cap;
+    }
+    return JSON.stringify(dsl);
+  }
+  if (!/^\s*(SELECT|WITH)\b/i.test(query)) return query;
+  return capRowCount(query, cap, engine);
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -219,18 +237,16 @@ export async function runProtectedQuery(
 
   const effectiveLimit = Math.min(limit ?? MAX_ROWS, policy.limits.maxRows);
   const requestedLimit = effectiveLimit + 1;
-  let finalQuery = injectLimit(query, requestedLimit, engine);
-  if (engine === "mongodb") {
-    // Cap a caller-supplied limit before fetching, not after.
-    const dsl = JSON.parse(finalQuery) as { limit?: unknown };
-    if (typeof dsl.limit !== "number" || dsl.limit > requestedLimit || dsl.limit < 1) {
-      dsl.limit = requestedLimit;
-    }
-    finalQuery = JSON.stringify(dsl);
-  } else {
-    finalQuery = finalQuery.replace(
-      /\bLIMIT\s+(\d+)\b/i,
-      (_match, count: string) => `LIMIT ${Math.min(Number(count), requestedLimit)}`,
+  let finalQuery: string;
+  try {
+    finalQuery = applyRowCap(query, requestedLimit, engine);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await logRejected(message, false);
+    return errorResult(
+      message,
+      "Rewrite the query with one LIMIT clause, for example LIMIT 100 or LIMIT 100 OFFSET 0.",
+      policy.mode,
     );
   }
 

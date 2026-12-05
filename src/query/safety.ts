@@ -83,6 +83,137 @@ function assertMongoReadOnly(query: string): void {
 }
 
 /**
+ * Returns the SQL with string literals, quoted identifiers, comments and anything inside
+ * parentheses replaced by spaces. The length is unchanged, so indexes match the original text.
+ * Only top-level keywords such as LIMIT remain visible.
+ */
+export function maskNonCode(query: string, dbType: DbType = "postgresql"): string {
+  // MySQL treats backslash as an escape inside string literals; other engines do not.
+  const backslashEscapes = dbType === "mysql";
+  let out = "";
+  let depth = 0;
+  let i = 0;
+  while (i < query.length) {
+    const ch = query.charAt(i);
+    const next = query[i + 1];
+    if (ch === "'" || ch === '"' || ch === "`") {
+      const end = closingQuoteEnd(query, i, backslashEscapes);
+      out += " ".repeat(end - i);
+      i = end;
+      continue;
+    }
+    if (ch === "-" && next === "-") {
+      const newline = query.indexOf("\n", i);
+      const end = newline === -1 ? query.length : newline;
+      out += " ".repeat(end - i);
+      i = end;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      const close = query.indexOf("*/", i + 2);
+      const end = close === -1 ? query.length : close + 2;
+      out += " ".repeat(end - i);
+      i = end;
+      continue;
+    }
+    if (ch === "(") {
+      depth += 1;
+      out += ch;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+      out += ch;
+    } else {
+      out += depth > 0 ? " " : ch;
+    }
+    i += 1;
+  }
+  return out;
+}
+
+/** Index just past the quote that closes the literal starting at `start`. */
+function closingQuoteEnd(query: string, start: number, backslashEscapes: boolean): number {
+  const quote = query[start];
+  let j = start + 1;
+  while (j < query.length) {
+    const ch = query[j];
+    if (backslashEscapes && ch === "\\" && quote !== "`") {
+      j += 2;
+      continue;
+    }
+    if (ch === quote) {
+      // A doubled quote is an escaped quote inside the literal.
+      if (query[j + 1] === quote) {
+        j += 2;
+        continue;
+      }
+      return j + 1;
+    }
+    j += 1;
+  }
+  return query.length;
+}
+
+const TOP_LEVEL_LIMIT = /\bLIMIT\b/gi;
+const LIMIT_CLAUSE = /^LIMIT\s+(?:(\d+)\s*,\s*(\d+)|(ALL|\d+)(?:\s+OFFSET\s+(\d+))?)\s*$/i;
+
+/** Number of top-level LIMIT keywords in a SQL statement (subquery and literal LIMITs do not count). */
+function countTopLevelLimits(query: string, dbType: DbType): number {
+  return [...maskNonCode(query, dbType).matchAll(TOP_LEVEL_LIMIT)].length;
+}
+
+/**
+ * Caps the rows a SELECT or WITH query can return, so the database stops at `cap`.
+ * Unlike injectLimit, it only changes the top-level LIMIT clause, so subquery LIMITs and
+ * literals cannot hide an uncapped outer query. Throws if the LIMIT form cannot be capped.
+ */
+export function capRowCount(query: string, cap: number, dbType: DbType = "postgresql"): string {
+  if (dbType === "mongodb") {
+    throw new Error("capRowCount is for SQL. Use the MongoDB DSL limit instead.");
+  }
+  const trimmed = query.trim().replace(/;+$/, "").trimEnd();
+  const masked = maskNonCode(trimmed, dbType);
+  if (/\bFETCH\s+(FIRST|NEXT)\b/i.test(masked)) {
+    throw new Error("FETCH FIRST is not supported. Use LIMIT <number> instead.");
+  }
+
+  const limits = [...masked.matchAll(TOP_LEVEL_LIMIT)];
+  if (limits.length > 1) {
+    throw new Error("Only one top-level LIMIT clause is allowed.");
+  }
+
+  let result: string;
+  if (limits.length === 0) {
+    // A newline keeps a trailing -- comment from swallowing the appended clause.
+    result = `${trimmed}\nLIMIT ${cap}`;
+  } else {
+    const start = limits[0]?.index ?? 0;
+    const head = trimmed.slice(0, start);
+    const clause = trimmed.slice(start).trim();
+    const match = LIMIT_CLAUSE.exec(clause);
+    if (!match) {
+      throw new Error(
+        "Unsupported LIMIT clause. Use LIMIT <number> or LIMIT <number> OFFSET <number>.",
+      );
+    }
+    if (match[1] !== undefined) {
+      // MySQL form: LIMIT <offset>, <count>
+      result = `${head}LIMIT ${match[1]}, ${Math.min(Number(match[2]), cap)}`;
+    } else {
+      const count =
+        String(match[3]).toUpperCase() === "ALL" ? cap : Math.min(Number(match[3]), cap);
+      const offset = match[4] !== undefined ? ` OFFSET ${match[4]}` : "";
+      result = `${head}LIMIT ${count}${offset}`;
+    }
+  }
+
+  // Defence in depth: the rewritten statement must have exactly one top-level LIMIT.
+  if (countTopLevelLimits(result, dbType) !== 1) {
+    throw new Error("Could not apply a single row limit to this query.");
+  }
+  return result;
+}
+
+/**
  * Append a LIMIT clause to SELECT queries that do not already have one.
  * Leaves EXPLAIN / SHOW / DESCRIBE unchanged. For MongoDB, fills in a
  * default "limit" field in the JSON DSL if the caller didn't set one.
