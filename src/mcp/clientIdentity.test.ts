@@ -84,13 +84,13 @@ test("tool calls and queries are attributed to the client that initialized", asy
   external.exec("CREATE TABLE items (id INTEGER PRIMARY KEY); INSERT INTO items VALUES (1);");
   external.close();
 
-  const { runMigrations } = await import("@/db/runMigrations.ts");
+  const { runMigrations } = await import("@server/db/runMigrations.ts");
   await runMigrations();
-  const { app } = await import("@/app.ts");
+  const { app } = await import("@server/app.ts");
   const { handleMcpRequest } = await import("./server.ts");
-  const { closeAll } = await import("@/services/connPool.ts");
-  const { closeDb, db } = await import("@/db/client.ts");
-  const { queryLogs, toolCalls } = await import("@/db/schema.ts");
+  const { closeAll } = await import("@server/services/connPool.ts");
+  const { closeDb, db } = await import("@server/db/client.ts");
+  const { queryLogs, toolCalls } = await import("@server/db/schema.ts");
   t.after(async () => {
     await closeAll();
     closeDb();

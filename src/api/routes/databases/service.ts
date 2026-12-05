@@ -1,20 +1,19 @@
-import { desc, eq, sql } from "drizzle-orm";
-
-import { db } from "@/db/client.ts";
-import { sanitizeQuery, sanitizeToolArgs } from "@/db/logToolCall.ts";
+import { db } from "@server/db/client.ts";
+import { sanitizeQuery, sanitizeToolArgs } from "@server/db/logToolCall.ts";
 import {
   databaseConnections,
   queryLogs,
   toolCalls,
   type DatabaseConnectionRow,
-} from "@/db/schema.ts";
-import { NotFoundError, BadRequestError } from "@/errors.ts";
-import { quoteIdentifier } from "@/query/identifiers.ts";
-import { toJsonSafe } from "@/query/jsonSafe.ts";
-import { assertReadOnly, injectLimit, MAX_ROWS, QUERY_TIMEOUT_MS } from "@/query/safety.ts";
-import { getExecutor, removeConnection } from "@/services/connPool.ts";
-import { decrypt, encrypt } from "@/services/credentials.ts";
-import { createExecutor, type DbConfig } from "@/services/dbExecutor.ts";
+} from "@server/db/schema.ts";
+import { NotFoundError, BadRequestError } from "@server/errors.ts";
+import { quoteIdentifier } from "@server/query/identifiers.ts";
+import { toJsonSafe } from "@server/query/jsonSafe.ts";
+import { assertReadOnly, injectLimit, MAX_ROWS, QUERY_TIMEOUT_MS } from "@server/query/safety.ts";
+import { getExecutor, removeConnection } from "@server/services/connPool.ts";
+import { decrypt, encrypt } from "@server/services/credentials.ts";
+import { createExecutor, type DbConfig } from "@server/services/dbExecutor.ts";
+import { desc, eq, sql } from "drizzle-orm";
 
 import { isDbEngineType } from "./types.ts";
 import type {

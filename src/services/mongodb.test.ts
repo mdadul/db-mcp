@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test, describe } from "node:test";
 
-import { CreateDatabaseSchema } from "@/api/routes/databases/types.ts";
-import { assertReadOnly, injectLimit } from "@/query/safety.ts";
+import { CreateDatabaseSchema } from "@server/api/routes/databases/types.ts";
+import { assertReadOnly, injectLimit } from "@server/query/safety.ts";
 
 describe("MongoDB Support", () => {
   test("CreateDatabaseSchema accepts mongodb database type", () => {

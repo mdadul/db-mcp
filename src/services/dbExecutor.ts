@@ -2,12 +2,11 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { deserialize } from "node:v8";
 
+import type { DbEngineType } from "@server/api/routes/databases/types.ts";
 import BetterSqlite3 from "better-sqlite3";
 import { MongoClient } from "mongodb";
 import mysql from "mysql2/promise";
 import postgres from "postgres";
-
-import type { DbEngineType } from "@/api/routes/databases/types.ts";
 
 import { decrypt } from "./credentials.ts";
 import type { EncryptedPayload } from "./credentials.ts";

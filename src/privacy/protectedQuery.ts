@@ -1,12 +1,12 @@
-import type { DbEngineType } from "@/api/routes/databases/types.ts";
-import { currentMcpClient } from "@/mcp/clientIdentity.ts";
-import { driverErrorHint, lintQuery } from "@/query/dialectLint.ts";
-import { toJsonSafe } from "@/query/jsonSafe.ts";
-import { assertReadOnly, capRowCount, MAX_ROWS, totalCountQuery } from "@/query/safety.ts";
-import { findEnabledConnection, type EnabledConnection } from "@/services/connections.ts";
-import { getExecutor } from "@/services/connPool.ts";
-import type { DetailedResult } from "@/services/dbExecutor.ts";
-import { writeAuditLog, type QueryContext } from "@/services/queryAudit.ts";
+import type { DbEngineType } from "@server/api/routes/databases/types.ts";
+import { currentMcpClient } from "@server/mcp/clientIdentity.ts";
+import { driverErrorHint, lintQuery } from "@server/query/dialectLint.ts";
+import { toJsonSafe } from "@server/query/jsonSafe.ts";
+import { assertReadOnly, capRowCount, MAX_ROWS, totalCountQuery } from "@server/query/safety.ts";
+import { findEnabledConnection, type EnabledConnection } from "@server/services/connections.ts";
+import { getExecutor } from "@server/services/connPool.ts";
+import type { DetailedResult } from "@server/services/dbExecutor.ts";
+import { writeAuditLog, type QueryContext } from "@server/services/queryAudit.ts";
 
 import { clampTimeoutMs } from "./constants.ts";
 import {

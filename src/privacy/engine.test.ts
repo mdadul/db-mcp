@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { ResultField } from "@/services/dbExecutor.ts";
+import type { ResultField } from "@server/services/dbExecutor.ts";
 
 import { capResponseSize, sanitizeErrorMessage, sanitizeResult } from "./engine.ts";
 import { maskEmail, maskPhone } from "./maskers.ts";

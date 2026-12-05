@@ -22,9 +22,10 @@
     // Node.js globals (process, Buffer, etc.)
     "types": ["node"],
 
-    // "@/" is the server's src/ root. Node resolves it through scripts/register-aliases.mjs.
+    // "@server/" is the server's src/ root. The client maps the same alias to ../src, so server
+    // files resolve identically in both builds. Node resolves it through scripts/register-aliases.mjs.
     "paths": {
-      "@/*": ["./src/*"]
+      "@server/*": ["./src/*"]
     },
 
     // Some stricter flags (disabled by default)

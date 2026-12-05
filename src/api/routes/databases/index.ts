@@ -1,10 +1,9 @@
 import { zValidator } from "@hono/zod-validator";
+import { validationHook } from "@server/api/validation.ts";
+import { PrivacySettingsSchema, PRIVACY_MODES } from "@server/privacy/policy.ts";
+import { runProtectedQuery } from "@server/privacy/protectedQuery.ts";
 import { Hono } from "hono";
 import { z } from "zod";
-
-import { validationHook } from "@/api/validation.ts";
-import { PrivacySettingsSchema, PRIVACY_MODES } from "@/privacy/policy.ts";
-import { runProtectedQuery } from "@/privacy/protectedQuery.ts";
 
 import * as service from "./service.ts";
 import {

@@ -51,13 +51,13 @@ test("MCP results pass through the privacy policy and the preview shows the same
   `);
   external.close();
 
-  const { runMigrations } = await import("@/db/runMigrations.ts");
+  const { runMigrations } = await import("@server/db/runMigrations.ts");
   await runMigrations();
-  const { app } = await import("@/app.ts");
-  const { handleMcpRequest } = await import("@/mcp/server.ts");
-  const { closeAll } = await import("@/services/connPool.ts");
-  const { closeDb, db } = await import("@/db/client.ts");
-  const { privacyPolicy, queryLogs } = await import("@/db/schema.ts");
+  const { app } = await import("@server/app.ts");
+  const { handleMcpRequest } = await import("@server/mcp/server.ts");
+  const { closeAll } = await import("@server/services/connPool.ts");
+  const { closeDb, db } = await import("@server/db/client.ts");
+  const { privacyPolicy, queryLogs } = await import("@server/db/schema.ts");
   t.after(async () => {
     await closeAll();
     closeDb();

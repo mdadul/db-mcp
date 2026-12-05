@@ -1,4 +1,4 @@
-import type { DbEngineType } from "@/api/routes/databases/types.ts";
+import type { DbEngineType } from "@server/api/routes/databases/types.ts";
 
 // INTO catches write-capable SELECTs: PostgreSQL/Redshift `SELECT ... INTO new_table`
 // and MySQL `SELECT ... INTO OUTFILE/DUMPFILE/@var`. Like the other keywords it is

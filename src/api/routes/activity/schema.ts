@@ -1,6 +1,5 @@
+import { QUERY_LOG_STATUSES } from "@server/db/schema.ts";
 import { z } from "zod";
-
-import { QUERY_LOG_STATUSES } from "@/db/schema.ts";
 
 const isoDate = z
   .string()

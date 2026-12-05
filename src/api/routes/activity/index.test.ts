@@ -33,12 +33,12 @@ test("activity endpoint returns redacted tool arguments with safe error hints", 
   const directory = await mkdtemp(join(tmpdir(), "db-mcp-activity-"));
   process.env.DATABASE_PATH = join(directory, "control.sqlite");
   process.env.ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-  const { runMigrations } = await import("@/db/runMigrations.ts");
+  const { runMigrations } = await import("@server/db/runMigrations.ts");
   await runMigrations();
-  const { app } = await import("@/app.ts");
-  const { closeDb, db } = await import("@/db/client.ts");
-  const { sanitizeToolArgs } = await import("@/db/logToolCall.ts");
-  const { databaseConnections, queryLogs, toolCalls } = await import("@/db/schema.ts");
+  const { app } = await import("@server/app.ts");
+  const { closeDb, db } = await import("@server/db/client.ts");
+  const { sanitizeToolArgs } = await import("@server/db/logToolCall.ts");
+  const { databaseConnections, queryLogs, toolCalls } = await import("@server/db/schema.ts");
   t.after(async () => {
     closeDb();
     await rm(directory, { recursive: true, force: true });

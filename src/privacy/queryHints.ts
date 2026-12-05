@@ -1,6 +1,6 @@
 /** Hint text for query outcomes. Each function returns the same wording for every engine it covers. */
 
-import type { DbEngineType } from "@/api/routes/databases/types.ts";
+import type { DbEngineType } from "@server/api/routes/databases/types.ts";
 
 import { LIMIT_BOUNDS } from "./constants.ts";
 import type { PrivacyPolicy } from "./policy.ts";

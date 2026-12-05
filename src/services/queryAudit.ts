@@ -1,8 +1,8 @@
-import type { DbEngineType } from "@/api/routes/databases/types.ts";
-import { db } from "@/db/client.ts";
-import { sanitizeQuery, sanitizeToolArgs } from "@/db/logToolCall.ts";
-import { queryLogs, type QueryLogStatus } from "@/db/schema.ts";
-import type { PrivacyPolicy } from "@/privacy/policy.ts";
+import type { DbEngineType } from "@server/api/routes/databases/types.ts";
+import { db } from "@server/db/client.ts";
+import { sanitizeQuery, sanitizeToolArgs } from "@server/db/logToolCall.ts";
+import { queryLogs, type QueryLogStatus } from "@server/db/schema.ts";
+import type { PrivacyPolicy } from "@server/privacy/policy.ts";
 
 import type { EnabledConnection } from "./connections.ts";
 

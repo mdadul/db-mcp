@@ -1,4 +1,4 @@
-import { currentMcpClient } from "@/mcp/clientIdentity.ts";
+import { currentMcpClient } from "@server/mcp/clientIdentity.ts";
 
 import { db } from "./client.ts";
 import { toolCalls } from "./schema.ts";

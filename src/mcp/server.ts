@@ -1,11 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { logToolCall } from "@server/db/logToolCall.ts";
+import { LIMIT_BOUNDS } from "@server/privacy/constants.ts";
+import { MAX_ROWS } from "@server/query/safety.ts";
 import { z } from "zod";
-
-import { logToolCall } from "@/db/logToolCall.ts";
-import { LIMIT_BOUNDS } from "@/privacy/constants.ts";
-import { MAX_ROWS } from "@/query/safety.ts";
 
 import {
   clientFromInitialize,

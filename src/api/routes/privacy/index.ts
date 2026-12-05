@@ -1,9 +1,8 @@
 import { zValidator } from "@hono/zod-validator";
+import { validationHook } from "@server/api/validation.ts";
+import { UpdatePrivacySchema } from "@server/privacy/policy.ts";
+import { getPrivacyPolicy, updatePrivacyPolicy } from "@server/privacy/store.ts";
 import { Hono } from "hono";
-
-import { validationHook } from "@/api/validation.ts";
-import { UpdatePrivacySchema } from "@/privacy/policy.ts";
-import { getPrivacyPolicy, updatePrivacyPolicy } from "@/privacy/store.ts";
 
 export const privacyRoutes = new Hono()
   .get("/", async (c) => c.json(await getPrivacyPolicy()))
