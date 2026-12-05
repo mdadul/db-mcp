@@ -472,3 +472,16 @@ test("functions that run SQL from strings, export tables or read files are rejec
     "ordinary functions",
   );
 });
+
+test("strict mode hint says the privacy mode is global and offers a rewrite", () => {
+  const strictPolicy = policyFromStorage("strict", null);
+  const result = analyzeQuery(
+    "SELECT status, region, COUNT(*) FROM runs GROUP BY GROUPING SETS ((status), (region), ())",
+    "postgresql",
+    strictPolicy,
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.hint, /global, not per connection/);
+  assert.match(result.hint, /UNION ALL/);
+  assert.doesNotMatch(result.hint, /this connection/);
+});

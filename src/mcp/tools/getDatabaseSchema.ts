@@ -7,6 +7,7 @@ import { tableMatches } from "../../privacy/rules.ts";
 import { getGlobalPolicy } from "../../privacy/store.ts";
 import { getExecutor } from "../../services/connPool.ts";
 import type { DbConfig } from "../../services/dbExecutor.ts";
+import { searchTables } from "./tableSearch.ts";
 
 export async function getDatabaseSchema(databaseId: string, filter?: string): Promise<string> {
   const [conn] = await db
@@ -93,30 +94,38 @@ export async function getDatabaseSchema(databaseId: string, filter?: string): Pr
     table_type: string | null;
   }[];
 
-  const visibleTables = normalizedTables
-    .filter(
-      (table) => !policy.hiddenTables.some((hidden) => tableMatches(hidden, table.table_name)),
-    )
-    .filter((table) => !filter || table.table_name.toLowerCase().includes(filter.toLowerCase()));
+  const visibleTables = normalizedTables.filter(
+    (table) => !policy.hiddenTables.some((hidden) => tableMatches(hidden, table.table_name)),
+  );
 
-  if (visibleTables.length === 0) {
+  // Hidden tables are removed before ranking, so they can never appear as a suggestion either.
+  const { matches, suggestions } = searchTables(visibleTables, filter);
+
+  if (matches.length === 0) {
+    const closest = suggestions.map((t) => t.table_name);
     return JSON.stringify({
       database: conn.name,
       type: conn.type,
       table_count: 0,
       tables: [],
+      ...(closest.length > 0 ? { closest_matches: closest } : {}),
       hint: filter
-        ? `No tables matching "${filter}". Try a broader filter or omit it to list all tables.`
+        ? closest.length > 0
+          ? `No table matches "${filter}". Closest names: ${closest.join(", ")}. Check the spelling, or call get_database_schema without a filter to list all tables.`
+          : `No tables matching "${filter}". Try a broader filter or omit it to list all tables.`
         : `No tables found in database "${conn.name}".`,
     });
   }
 
+  const approximate = matches.some((t) => t.match_score < 1);
   return JSON.stringify({
     database: conn.name,
     type: conn.type,
-    table_count: visibleTables.length,
-    tables: visibleTables,
-    table_names: visibleTables.map((t) => t.table_name),
-    hint: "Use get_table_schema to inspect columns, indexes, and foreign keys for a specific table.",
+    table_count: matches.length,
+    tables: matches,
+    table_names: matches.map((t) => t.table_name),
+    hint: approximate
+      ? "Some tables matched approximately (see match_score). Confirm the name before calling get_table_schema. Use get_table_schema to inspect columns, indexes, and foreign keys."
+      : "Use get_table_schema to inspect columns, indexes, and foreign keys for a specific table.",
   });
 }

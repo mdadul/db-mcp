@@ -8,6 +8,7 @@ import { getGlobalPolicy } from "../../privacy/store.ts";
 import { getExecutor } from "../../services/connPool.ts";
 import type { DbConfig } from "../../services/dbExecutor.ts";
 import { parseRedshiftDistKey, splitQualifiedTableName } from "./redshiftMeta.ts";
+import { parseMysqlEnumValues, schemaFallbackHint } from "./schemaNotes.ts";
 
 /** Row shapes returned by the SQLite PRAGMA queries and the MongoDB index listing. */
 interface PragmaColumn {
@@ -81,6 +82,15 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
     is_nullable: string;
     column_default: string | null;
     character_maximum_length: number | null;
+    /** MySQL only: the COLUMN_COMMENT and full COLUMN_TYPE (which lists enum values). */
+    column_comment?: string | null;
+    column_type?: string | null;
+  }
+
+  interface ColumnNote {
+    column_name: string;
+    column_comment: string | null;
+    enum_values: string | null;
   }
 
   interface IndexRow {
@@ -99,6 +109,10 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
   let columns: ColumnRow[] = [];
   let indexes: IndexRow[] = [];
   let foreignKeys: ForeignKeyRow[] = [];
+  /** Documented meaning of each column: the owner's comment and, for enums, the allowed values. */
+  const notes = new Map<string, { comment?: string; enum_values?: string[] }>();
+  /** Set when an optional lookup (Redshift sort and dist keys) fails; columns are still returned. */
+  let redshiftMetaFailed = false;
 
   try {
     switch (conn.type) {
@@ -156,7 +170,10 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
               `SELECT sortkey1, diststyle FROM SVV_TABLE_INFO WHERE "table" = $1${metaSchemaFilter}`,
               params,
             )
-            .catch(() => []),
+            .catch(() => {
+              redshiftMetaFailed = true;
+              return [];
+            }),
         ]);
         columns = redshiftCols;
         const meta = redshiftMeta[0] ?? {};
@@ -183,7 +200,8 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
       case "mysql":
         [columns, indexes, foreignKeys] = await Promise.all([
           executor.query<ColumnRow>(
-            `SELECT column_name, data_type, is_nullable, column_default, character_maximum_length
+            `SELECT column_name, data_type, is_nullable, column_default, character_maximum_length,
+                    column_comment, column_type
              FROM information_schema.columns
              WHERE table_schema = ? AND table_name = ?
              ORDER BY ordinal_position`,
@@ -202,6 +220,13 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
             [conn.databaseName, tableName],
           ),
         ]);
+        for (const column of columns) {
+          const note: { comment?: string; enum_values?: string[] } = {};
+          if (column.column_comment) note.comment = column.column_comment;
+          const values = parseMysqlEnumValues(column.column_type);
+          if (values) note.enum_values = values;
+          if (Object.keys(note).length > 0) notes.set(column.column_name, note);
+        }
         break;
       case "mongodb": {
         // No fixed schema — infer field names/types from a sample of recent documents
@@ -245,8 +270,8 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
         foreignKeys = [];
         break;
       }
-      default:
-        [columns, indexes, foreignKeys] = await Promise.all([
+      default: {
+        const [pgColumns, pgIndexes, pgForeignKeys, pgNotes] = await Promise.all([
           executor.query<ColumnRow>(
             `SELECT column_name, data_type, is_nullable, column_default, character_maximum_length
              FROM information_schema.columns
@@ -275,7 +300,35 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
              WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_name = $1`,
             [tableName],
           ),
+          // Column comments (COMMENT ON COLUMN) and enum labels, in declared order. Labels are
+          // joined with the unit separator, which cannot appear in an identifier.
+          executor.query<ColumnNote>(
+            `SELECT a.attname AS column_name,
+                    col_description(c.oid, a.attnum) AS column_comment,
+                    CASE WHEN t.typtype = 'e' THEN (
+                      SELECT string_agg(e.enumlabel, chr(31) ORDER BY e.enumsortorder)
+                      FROM pg_enum e WHERE e.enumtypid = t.oid
+                    ) END AS enum_values
+             FROM pg_attribute a
+             JOIN pg_class     c ON c.oid = a.attrelid
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+             JOIN pg_type      t ON t.oid = a.atttypid
+             WHERE c.relname = $1 AND n.nspname = 'public'
+               AND a.attnum > 0 AND NOT a.attisdropped`,
+            [tableName],
+          ),
         ]);
+        columns = pgColumns;
+        indexes = pgIndexes;
+        foreignKeys = pgForeignKeys;
+        for (const note of pgNotes) {
+          const entry: { comment?: string; enum_values?: string[] } = {};
+          if (note.column_comment) entry.comment = note.column_comment;
+          if (note.enum_values) entry.enum_values = note.enum_values.split("\u001f");
+          if (Object.keys(entry).length > 0) notes.set(note.column_name, entry);
+        }
+        break;
+      }
     }
   } catch (err: unknown) {
     const rawMsg = err instanceof Error ? err.message : String(err);
@@ -287,6 +340,7 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
       columns: [],
       indexes: [],
       foreignKeys: [],
+      hint: schemaFallbackHint(conn.type, tableName),
     });
   }
 
@@ -301,20 +355,32 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
   // from sampled documents, so both pass through the privacy policy. Each column also reports the
   // action the policy applies, so the agent knows up front which columns it cannot use.
   const protectedColumns = columns.map((column) => {
-    const name =
-      conn.type === "mongodb" ? scanText(policy, column.column_name) : column.column_name;
-    const decision = decideColumn(policy, [tableName], column.column_name);
+    // Raw MySQL-only fields are folded into `comment` and `enum_values` below.
+    const { column_comment: _comment, column_type: _type, ...base } = column;
+    const name = conn.type === "mongodb" ? scanText(policy, base.column_name) : base.column_name;
+    const decision = decideColumn(policy, [tableName], base.column_name);
+    const note = notes.get(base.column_name);
     return {
-      ...column,
+      ...base,
       column_name: name,
       column_default:
-        typeof column.column_default === "string"
-          ? scanText(policy, column.column_default)
-          : column.column_default,
+        typeof base.column_default === "string"
+          ? scanText(policy, base.column_default)
+          : base.column_default,
+      ...(note?.comment ? { comment: scanText(policy, note.comment) } : {}),
+      ...(note?.enum_values
+        ? { enum_values: note.enum_values.map((value) => scanText(policy, value)) }
+        : {}),
       ...(decision.action === "allow" ? {} : { privacy: decision.action }),
     };
   });
   const hasProtected = protectedColumns.some((column) => "privacy" in column);
+  const notesOut = redshiftMetaFailed
+    ? "Sort and distribution keys could not be read from SVV_TABLE_INFO, so they are missing from indexes. Columns are complete."
+    : undefined;
+  const hasNotes = protectedColumns.some(
+    (column) => "comment" in column || "enum_values" in column,
+  );
 
   return JSON.stringify({
     database: conn.name,
@@ -324,10 +390,15 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
     columns: protectedColumns,
     indexes,
     foreignKeys,
+    ...(notesOut ? { notes: notesOut } : {}),
     hint:
       conn.type === "mongodb" && columns.length === 0
         ? "This collection is empty (or the field sample was too small to infer any columns). Confirm the collection name via get_database_schema."
         : `Use execute_read_query to query this table.${
+            hasNotes
+              ? " Columns with 'comment' or 'enum_values' document what their values mean; check them before interpreting status or type codes."
+              : " No column comments are stored, so confirm what codes mean with the user before interpreting them."
+          }${
             hasProtected
               ? " Columns with privacy 'block' can be selected directly in the outer SELECT list and return masked values, but cannot be filtered, joined, grouped, sorted or computed on; 'mask' and 'hash' columns return protected values."
               : ""

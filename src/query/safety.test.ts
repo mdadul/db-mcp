@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { assertReadOnly, capRowCount, injectLimit, maskNonCode, MAX_ROWS } from "./safety.ts";
+import {
+  assertReadOnly,
+  capRowCount,
+  injectLimit,
+  maskNonCode,
+  MAX_ROWS,
+  totalCountQuery,
+} from "./safety.ts";
 
 describe("assertReadOnly", () => {
   const allowed = [
@@ -178,5 +185,25 @@ describe("maskNonCode", () => {
     const masked = maskNonCode(sql);
     assert.equal(masked.length, sql.length);
     assert.equal((masked.match(/\bLIMIT\b/gi) ?? []).length, 1);
+  });
+});
+
+describe("totalCountQuery", () => {
+  test("counts the query without its top-level LIMIT", () => {
+    const sql = totalCountQuery("SELECT id FROM users WHERE x = 1 ORDER BY id LIMIT 100 OFFSET 20");
+    assert.equal(
+      sql,
+      "SELECT COUNT(*) AS total_rows FROM (\nSELECT id FROM users WHERE x = 1 ORDER BY id\n) AS db_mcp_total",
+    );
+  });
+
+  test("keeps a LIMIT that belongs to a subquery", () => {
+    const sql = totalCountQuery("SELECT * FROM (SELECT * FROM big LIMIT 5) a");
+    assert.match(sql ?? "", /\(SELECT \* FROM big LIMIT 5\) a\n\) AS db_mcp_total$/);
+  });
+
+  test("returns null for FETCH FIRST and for mongodb", () => {
+    assert.equal(totalCountQuery("SELECT * FROM big FETCH FIRST 5 ROWS ONLY"), null);
+    assert.equal(totalCountQuery("{}", "mongodb"), null);
   });
 });

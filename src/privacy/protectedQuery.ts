@@ -5,10 +5,18 @@ import { db } from "../db/client.ts";
 import { sanitizeQuery, sanitizeToolArgs } from "../db/logToolCall.ts";
 import { databaseConnections, queryLogs } from "../db/schema.ts";
 import { currentMcpClient } from "../mcp/clientIdentity.ts";
+import { driverErrorHint, lintQuery } from "../query/dialectLint.ts";
 import { toJsonSafe } from "../query/jsonSafe.ts";
-import { assertReadOnly, capRowCount, injectLimit, MAX_ROWS } from "../query/safety.ts";
+import {
+  assertReadOnly,
+  capRowCount,
+  injectLimit,
+  MAX_ROWS,
+  totalCountQuery,
+} from "../query/safety.ts";
 import { getExecutor } from "../services/connPool.ts";
 import type { DbConfig, DetailedResult } from "../services/dbExecutor.ts";
+import { clampTimeoutMs } from "./constants.ts";
 import {
   auditSummary,
   capResponseSize,
@@ -39,6 +47,14 @@ export interface PrivacyPayloadSummary {
 export interface QuerySuccessPayload {
   row_count: number;
   truncated: boolean;
+  /** Rows the query was allowed to return. The total number of matching rows is not computed. */
+  row_limit: number;
+  /** True when more rows matched than were returned (row limit or response size). */
+  has_more: boolean;
+  /** True only when every matching row is in `rows`. */
+  complete: boolean;
+  /** Total matching rows, or null unless the caller asked for it (include_total) and it finished. */
+  total_rows: number | null;
   columns: string[];
   rows: Record<string, unknown>[];
   privacy: PrivacyPayloadSummary;
@@ -49,6 +65,10 @@ export interface QueryErrorPayload {
   error: string;
   hint: string;
   privacy?: { mode: PrivacyMode };
+  /** Set on timeouts: the timeout that applied, how long the query ran, and what stopped it. */
+  timeout_ms?: number;
+  elapsed_ms?: number;
+  cancelled_by?: "database" | "client_guard";
 }
 
 export type QueryPayload = QuerySuccessPayload | QueryErrorPayload;
@@ -65,6 +85,13 @@ export interface ProtectedQueryOptions {
   source: "mcp" | "app";
   /** Unsaved policy to preview. Defaults to the global policy. */
   policy?: PrivacyPolicy;
+  /** Also count every matching row. Runs the query a second time, under the same timeout. */
+  includeTotal?: boolean;
+  /**
+   * Per-query timeout requested by the caller. It is clamped to the range the global policy
+   * allows and defaults to the policy's timeoutMs.
+   */
+  timeoutMs?: number;
 }
 
 function errorResult(error: string, hint: string, mode?: PrivacyMode): ProtectedQueryResult {
@@ -94,15 +121,23 @@ function applyRowCap(query: string, cap: number, engine: DbEngineType): string {
   return capRowCount(query, cap, engine);
 }
 
+/** Extra time the client waits past the database timeout before giving up on its own. */
+const CLIENT_GUARD_MARGIN_MS = 2000;
+
+/** Raised when the client-side guard fires, so the database-side cancel is distinguishable. */
+class ClientGuardTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`Query timed out after ${timeoutMs / 1000}s waiting for the database (client guard)`);
+    this.name = "ClientGuardTimeoutError";
+  }
+}
+
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     promise,
     new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`Query timed out after ${timeoutMs / 1000}s`)),
-        timeoutMs,
-      );
+      timer = setTimeout(() => reject(new ClientGuardTimeoutError(timeoutMs)), timeoutMs);
     }),
   ]).finally(() => clearTimeout(timer));
 }
@@ -116,7 +151,16 @@ function errorHint(message: string, engine: DbEngineType): string {
     return "The query exceeded this connection's execution time limit. Narrow it with filters or a smaller result set.";
   if (engine === "mongodb")
     return "Check your collection name and filter syntax. Use get_table_schema to see inferred fields and indexes.";
-  return "Check your SQL syntax and column/table names. Use get_table_schema to verify the schema.";
+  return "Check SQL syntax and table and column names. If get_table_schema also fails, read the columns from information_schema.columns with execute_read_query.";
+}
+
+function timeoutHint(timeoutMs: number, clientGuard: boolean): string {
+  const seconds = timeoutMs / 1000;
+  const next =
+    "Narrow it with a WHERE filter or an earlier aggregate, or pass a larger timeout_ms (max 120000).";
+  return clientGuard
+    ? `The database did not return within ${seconds}s, and the query may still be running on the server. ${next}`
+    : `The database cancelled the query after ${seconds}s. ${next}`;
 }
 
 function successHint(
@@ -129,7 +173,7 @@ function successHint(
   const parts: string[] = [];
   if (truncatedBy === "rows") {
     parts.push(
-      `Results capped at ${effectiveLimit} rows (the global policy allows up to ${policy.limits.maxRows} per query). Add a WHERE clause or aggregate to narrow the results.`,
+      `Results capped at ${effectiveLimit} rows (the global policy allows up to ${policy.limits.maxRows} per query). More rows exist than were returned. Narrow the window (for example one month at a time) or add a WHERE clause, or pass include_total for the exact count.`,
     );
   } else if (truncatedBy === "response_size") {
     parts.push(
@@ -165,6 +209,44 @@ function successHint(
     );
   }
   return parts.join(" ");
+}
+
+/**
+ * Counts every row the query would return without its LIMIT. Runs under the same timeout, so a
+ * count that does not finish reports a note instead of a number.
+ */
+async function countMatchingRows(
+  row: typeof databaseConnections.$inferSelect,
+  engine: DbEngineType,
+  query: string,
+  timeoutMs: number,
+): Promise<{ rows: number | null; note: string | null }> {
+  if (engine === "mongodb") {
+    return { rows: null, note: "A total row count is not available for MongoDB queries." };
+  }
+  const countSql = totalCountQuery(query, engine);
+  if (countSql === null) {
+    return {
+      rows: null,
+      note: "A total row count is not available for this query form. Narrow it with a WHERE clause and check again.",
+    };
+  }
+  try {
+    const executor = await getExecutor(row.id, row as DbConfig);
+    const counted = await withTimeout(
+      executor.queryDetailed<{ total_rows: unknown }>(countSql, { timeoutMs }),
+      timeoutMs + CLIENT_GUARD_MARGIN_MS,
+    );
+    const value = Number(counted.rows[0]?.total_rows);
+    return Number.isFinite(value)
+      ? { rows: value, note: null }
+      : { rows: null, note: "The total row count could not be read." };
+  } catch {
+    return {
+      rows: null,
+      note: "The total row count did not finish within the timeout. Narrow the date window and try again.",
+    };
+  }
 }
 
 export async function runProtectedQuery(
@@ -235,6 +317,13 @@ export async function runProtectedQuery(
     return errorResult(analysis.error, analysis.hint, policy.mode);
   }
 
+  // Constructs the engine is known to reject are reported here, before a round trip.
+  const lint = lintQuery(query, engine);
+  if (lint) {
+    await logRejected(lint.error, false);
+    return errorResult(lint.error, lint.hint, policy.mode);
+  }
+
   const effectiveLimit = Math.min(limit ?? MAX_ROWS, policy.limits.maxRows);
   const requestedLimit = effectiveLimit + 1;
   let finalQuery: string;
@@ -251,21 +340,21 @@ export async function runProtectedQuery(
   }
 
   const start = Date.now();
+  const timeoutMs = clampTimeoutMs(options.timeoutMs, policy.limits.timeoutMs);
   let result: DetailedResult<Record<string, unknown>>;
   try {
     const executor = await getExecutor(row.id, row as DbConfig);
     result = await withTimeout(
-      executor.queryDetailed<Record<string, unknown>>(finalQuery, {
-        timeoutMs: policy.limits.timeoutMs,
-      }),
+      executor.queryDetailed<Record<string, unknown>>(finalQuery, { timeoutMs }),
       // The server-side limit fires first; this guard covers engines without one.
-      policy.limits.timeoutMs + 1000,
+      timeoutMs + CLIENT_GUARD_MARGIN_MS,
     );
   } catch (err) {
     const executionTimeMs = Date.now() - start;
     const raw = err instanceof Error ? err.message : String(err);
     const message = sanitizeErrorMessage(raw, policy);
-    const timedOut = TIMEOUT_ERROR.test(raw);
+    const clientGuard = err instanceof ClientGuardTimeoutError;
+    const timedOut = clientGuard || TIMEOUT_ERROR.test(raw);
     await db
       .insert(queryLogs)
       .values({
@@ -280,8 +369,24 @@ export async function runProtectedQuery(
         privacyMode: policy.mode,
       })
       .catch(() => {});
-    return { ...errorResult(message, errorHint(raw, engine), policy.mode), executionTimeMs };
+    const failure = errorResult(
+      message,
+      timedOut
+        ? timeoutHint(timeoutMs, clientGuard)
+        : (driverErrorHint(raw, engine) ?? errorHint(raw, engine)),
+      policy.mode,
+    );
+    const payload: QueryErrorPayload = timedOut
+      ? {
+          ...(failure.payload as QueryErrorPayload),
+          timeout_ms: timeoutMs,
+          elapsed_ms: executionTimeMs,
+          cancelled_by: clientGuard ? "client_guard" : "database",
+        }
+      : (failure.payload as QueryErrorPayload);
+    return { ...failure, payload, executionTimeMs };
   }
+
   const executionTimeMs = Date.now() - start;
 
   const fetchedRows = result.rows.map((item) => toJsonSafe(item) as Record<string, unknown>);
@@ -325,14 +430,31 @@ export async function runProtectedQuery(
     masked_values: summary.masked_values,
     value_detections: summary.value_detections,
   };
+  const total = options.includeTotal
+    ? await countMatchingRows(row, engine, query, timeoutMs)
+    : { rows: null, note: null };
+  const baseHint = successHint(sized.rows.length, truncatedBy, effectiveLimit, policy, privacy);
+  const totalHint =
+    total.rows !== null
+      ? ` ${total.rows} row(s) match in total; ${sized.rows.length} returned.`
+      : total.note
+        ? ` ${total.note}`
+        : "";
+
   return {
     payload: {
       row_count: sized.rows.length,
       truncated: truncatedBy !== null,
+      // Explicit pagination signals. The total is computed only when asked (include_total), so
+      // has_more is the reliable way to tell a complete result from one that stopped at a limit.
+      row_limit: effectiveLimit,
+      has_more: truncatedBy !== null,
+      complete: truncatedBy === null,
+      total_rows: total.rows,
       columns: sanitized.columns,
       rows: sized.rows,
       privacy,
-      hint: successHint(sized.rows.length, truncatedBy, effectiveLimit, policy, privacy),
+      hint: baseHint + totalHint,
     },
     isError: false,
     report: sanitized.report,

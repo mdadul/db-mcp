@@ -20,12 +20,19 @@ import { listDatabases } from "./tools/listDatabases.ts";
 // Tool registration — called for each new session's McpServer instance
 // ---------------------------------------------------------------------------
 
+/** Sent to clients at initialize, so an agent knows what this server is for and how to start. */
+const SERVER_INSTRUCTIONS =
+  "DB MCP gives read-only access to databases the user has connected in DB MCP. " +
+  "Workflow: list_databases (get database_id) -> get_database_schema (find tables; filter words may be approximate) -> get_table_schema (columns, keys, column comments, enum values) -> execute_read_query. " +
+  "Results are privacy-filtered: check the privacy field and the has_more and row_limit fields before concluding a result is complete. " +
+  "Query timestamps are whatever the database stores; check the column comment or ask the user for the timezone before comparing dates.";
+
 function registerTools(server: McpServer) {
   server.registerTool(
     "list_databases",
     {
       description:
-        "List all enabled databases. Call this first to get database_id values required by all other tools. Each result includes 'database_id' (use this in other tool calls), 'name', 'type' (mysql|postgresql), and 'database_name'.",
+        "Start here. List all enabled databases DB MCP can query. Each result includes 'database_id' (use this in other tool calls), 'name', 'type' (postgresql|mysql|sqlite|redshift|mongodb), and 'database_name'.",
       inputSchema: {},
     },
     async () => {
@@ -38,13 +45,15 @@ function registerTools(server: McpServer) {
     "get_database_schema",
     {
       description:
-        "List tables in a database. Use the optional 'filter' to search by name (e.g. 'workorder' returns all tables containing that word). Omit filter to list all tables. Always call this before get_table_schema.",
+        "List tables in a database. Use the optional 'filter' to search by table name. Words may be partial or misspelled, and schema-qualified names are matched too; results are ranked by match_score. Omit filter to list all tables. Always call this before get_table_schema.",
       inputSchema: {
         database_id: z.string().describe("The database ID returned by list_databases."),
         filter: z
           .string()
           .optional()
-          .describe("Optional substring to filter table names (case-insensitive)."),
+          .describe(
+            "Optional words to find in table names, for example 'dispatch run history'. Approximate matches are returned, ranked by match_score.",
+          ),
       },
     },
     async ({ database_id, filter }) => {
@@ -83,15 +92,36 @@ function registerTools(server: McpServer) {
           .max(1000)
           .optional()
           .describe(`Maximum rows to return (default: ${MAX_ROWS}).`),
+        timeout_ms: z
+          .number()
+          .int()
+          .min(1000)
+          .max(120_000)
+          .optional()
+          .describe(
+            "Maximum time to wait for the database, in milliseconds (1000-120000). Defaults to the global policy's timeout (10000). Raise it only for analytical queries that are known to be slow.",
+          ),
+        include_total: z
+          .boolean()
+          .optional()
+          .describe(
+            "Also return total_rows, the count of every matching row. This runs the query a second time under the same timeout, so it doubles the wait. Use it when the total matters.",
+          ),
       },
     },
-    async ({ database_id, query, limit }) => {
+    async ({ database_id, query, limit, timeout_ms, include_total }) => {
       try {
-        const { payload, isError } = await executeReadQuery(database_id, query, limit);
+        const { payload, isError } = await executeReadQuery(database_id, query, {
+          limit,
+          timeoutMs: timeout_ms,
+          includeTotal: include_total,
+        });
         logToolCall("execute_read_query", isError ? "error" : "success", database_id, {
           database_id,
           query,
           limit,
+          timeout_ms,
+          include_total,
         });
         return {
           ...(isError ? { isError: true } : {}),
@@ -140,7 +170,10 @@ export async function handleMcpRequest(req: Request): Promise<Response> {
     // no sessionIdGenerator = stateless mode; survives server restarts cleanly
   });
 
-  const server = new McpServer({ name: "db-mcp", version: "1.0.0" });
+  const server = new McpServer(
+    { name: "db-mcp", version: "1.0.0" },
+    { instructions: SERVER_INSTRUCTIONS },
+  );
   registerTools(server);
   await server.connect(transport);
 

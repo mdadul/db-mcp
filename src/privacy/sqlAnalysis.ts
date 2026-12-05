@@ -535,7 +535,7 @@ function strictParseFailure(): QueryAnalysis {
   return {
     ok: false,
     error: "Strict privacy mode could not analyze this query, so it was not run.",
-    hint: "Rewrite it as a single plain SELECT (CTEs, joins and subqueries are fine), or ask the user to switch this connection to Balanced mode in DB MCP.",
+    hint: "The SQL parser could not read this statement. Simplify the syntax; for example, replace GROUPING SETS with a UNION ALL of separate GROUP BY queries. CTEs, joins, subqueries, window functions and ROLLUP are supported. The privacy mode is global, not per connection: to run this exact SQL, ask the user to change the mode to Balanced in DB MCP Settings.",
   };
 }
 

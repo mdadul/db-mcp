@@ -236,3 +236,26 @@ export function injectLimit(
   if (/^\s*(SELECT|WITH)\b/i.test(trimmed)) return `${trimmed} LIMIT ${limit}`;
   return trimmed;
 }
+
+/**
+ * Builds a COUNT(*) over the query's full result, with its top-level LIMIT removed. Returns null
+ * when the query has no single top-level LIMIT form that can be removed safely.
+ */
+export function totalCountQuery(query: string, dbType: DbType = "postgresql"): string | null {
+  if (dbType === "mongodb") return null;
+  const trimmed = query.trim().replace(/;+$/, "").trimEnd();
+  const masked = maskNonCode(trimmed, dbType);
+  if (/\bFETCH\s+(FIRST|NEXT)\b/i.test(masked)) return null;
+
+  const limits = [...masked.matchAll(TOP_LEVEL_LIMIT)];
+  if (limits.length > 1) return null;
+
+  let inner = trimmed;
+  if (limits.length === 1) {
+    const start = limits[0]?.index ?? 0;
+    const clause = trimmed.slice(start).trim();
+    if (!LIMIT_CLAUSE.test(clause)) return null;
+    inner = trimmed.slice(0, start).trimEnd();
+  }
+  return `SELECT COUNT(*) AS total_rows FROM (\n${inner}\n) AS db_mcp_total`;
+}
