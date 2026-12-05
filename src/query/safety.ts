@@ -13,13 +13,14 @@ const READ_PATTERN = /^\s*(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|WITH)\b/i;
 export const QUERY_TIMEOUT_MS = 10_000;
 export const MAX_ROWS = 100;
 
-export type DbType = DbEngineType;
+/** Engines that take SQL text. MongoDB queries are a JSON DSL and never reach the SQL helpers. */
+export type SqlEngine = Exclude<DbEngineType, "mongodb">;
 
 const MONGO_ALLOWED_KEYS = new Set(["collection", "filter", "projection", "sort", "limit"]);
 // Operators that execute arbitrary code or write/export data — never allowed in a read-only DSL
 const MONGO_UNSAFE_OPERATORS = /\$where|\$function|\$accumulator|\$out|\$merge/i;
 
-export function assertReadOnly(query: string, dbType: DbType = "postgresql"): void {
+export function assertReadOnly(query: string, dbType: DbEngineType = "postgresql"): void {
   if (dbType === "mongodb") {
     assertMongoReadOnly(query);
     return;
@@ -87,7 +88,7 @@ function assertMongoReadOnly(query: string): void {
  * parentheses replaced by spaces. The length is unchanged, so indexes match the original text.
  * Only top-level keywords such as LIMIT remain visible.
  */
-export function maskNonCode(query: string, dbType: DbType = "postgresql"): string {
+export function maskNonCode(query: string, dbType: SqlEngine = "postgresql"): string {
   // MySQL treats backslash as an escape inside string literals; other engines do not.
   const backslashEscapes = dbType === "mysql";
   let out = "";
@@ -167,7 +168,7 @@ interface LimitScan {
   hasFetchFirst: boolean;
 }
 
-function scanLimit(query: string, dbType: DbType): LimitScan {
+function scanLimit(query: string, dbType: SqlEngine): LimitScan {
   const statement = query.trim().replace(/;+$/, "").trimEnd();
   const masked = maskNonCode(statement, dbType);
   const limits = [...masked.matchAll(TOP_LEVEL_LIMIT)];
@@ -207,10 +208,7 @@ function capLimitClause(statement: string, start: number, cap: number): string {
  * Unlike injectLimit, it only changes the top-level LIMIT clause, so subquery LIMITs and
  * literals cannot hide an uncapped outer query. Throws if the LIMIT form cannot be capped.
  */
-export function capRowCount(query: string, cap: number, dbType: DbType = "postgresql"): string {
-  if (dbType === "mongodb") {
-    throw new Error("capRowCount is for SQL. Use the MongoDB DSL limit instead.");
-  }
+export function capRowCount(query: string, cap: number, dbType: SqlEngine = "postgresql"): string {
   const scan = scanLimit(query, dbType);
   if (scan.hasFetchFirst) {
     throw new Error("FETCH FIRST is not supported. Use LIMIT <number> instead.");
@@ -240,7 +238,7 @@ export function capRowCount(query: string, cap: number, dbType: DbType = "postgr
 export function injectLimit(
   query: string,
   limit: number = MAX_ROWS,
-  dbType: DbType = "postgresql",
+  dbType: DbEngineType = "postgresql",
 ): string {
   if (dbType === "mongodb") {
     const dsl = JSON.parse(query) as Record<string, unknown>;
@@ -260,8 +258,7 @@ export function injectLimit(
  * Builds a COUNT(*) over the query's full result, with its top-level LIMIT removed. Returns null
  * when the query has no single top-level LIMIT form that can be removed safely.
  */
-export function totalCountQuery(query: string, dbType: DbType = "postgresql"): string | null {
-  if (dbType === "mongodb") return null;
+export function totalCountQuery(query: string, dbType: SqlEngine = "postgresql"): string | null {
   const scan = scanLimit(query, dbType);
   if (scan.hasFetchFirst || scan.limitCount > 1) return null;
 

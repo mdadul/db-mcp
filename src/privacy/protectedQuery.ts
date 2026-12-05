@@ -1,22 +1,15 @@
-import { eq } from "drizzle-orm";
-
 import type { DbEngineType } from "../api/routes/databases/types.ts";
 import { db } from "../db/client.ts";
 import { sanitizeQuery, sanitizeToolArgs } from "../db/logToolCall.ts";
-import { databaseConnections, queryLogs } from "../db/schema.ts";
+import { queryLogs, type QueryLogStatus } from "../db/schema.ts";
 import { currentMcpClient } from "../mcp/clientIdentity.ts";
 import { driverErrorHint, lintQuery } from "../query/dialectLint.ts";
 import { toJsonSafe } from "../query/jsonSafe.ts";
-import {
-  assertReadOnly,
-  capRowCount,
-  injectLimit,
-  MAX_ROWS,
-  totalCountQuery,
-} from "../query/safety.ts";
+import { assertReadOnly, capRowCount, MAX_ROWS, totalCountQuery } from "../query/safety.ts";
+import { type EnabledConnection, findEnabledConnection } from "../services/connections.ts";
 import { getExecutor } from "../services/connPool.ts";
-import type { DbConfig, DetailedResult } from "../services/dbExecutor.ts";
-import { clampTimeoutMs } from "./constants.ts";
+import type { DetailedResult } from "../services/dbExecutor.ts";
+import { clampTimeoutMs, LIMIT_BOUNDS } from "./constants.ts";
 import {
   auditSummary,
   capResponseSize,
@@ -94,11 +87,13 @@ export interface ProtectedQueryOptions {
   timeoutMs?: number;
 }
 
+type TimeoutDetails = Pick<QueryErrorPayload, "timeout_ms" | "elapsed_ms" | "cancelled_by">;
+
 function errorResult(
   error: string,
   hint: string,
   mode?: PrivacyMode,
-  details: Pick<QueryErrorPayload, "timeout_ms" | "elapsed_ms" | "cancelled_by"> = {},
+  details: Partial<TimeoutDetails> = {},
 ): ProtectedQueryResult {
   return {
     payload: { error, hint, ...(mode ? { privacy: { mode } } : {}), ...details },
@@ -115,8 +110,9 @@ function errorResult(
  */
 function applyRowCap(query: string, cap: number, engine: DbEngineType): string {
   if (engine === "mongodb") {
-    // Cap a caller-supplied limit before fetching, not after.
-    const dsl = JSON.parse(injectLimit(query, cap, engine)) as { limit?: unknown };
+    // Cap a caller-supplied limit before fetching, not after. A missing or out-of-range limit
+    // becomes the cap.
+    const dsl = JSON.parse(query) as { limit?: unknown };
     if (typeof dsl.limit !== "number" || dsl.limit > cap || dsl.limit < 1) {
       dsl.limit = cap;
     }
@@ -161,8 +157,7 @@ function errorHint(message: string, engine: DbEngineType): string {
 
 function timeoutHint(timeoutMs: number, clientGuard: boolean): string {
   const seconds = timeoutMs / 1000;
-  const next =
-    "Narrow it with a WHERE filter or an earlier aggregate, or pass a larger timeout_ms (max 120000).";
+  const next = `Narrow it with a WHERE filter or an earlier aggregate, or pass a larger timeout_ms (max ${LIMIT_BOUNDS.timeoutMs.max}).`;
   return clientGuard
     ? `The database did not return within ${seconds}s, and the query may still be running on the server. ${next}`
     : `The database cancelled the query after ${seconds}s. ${next}`;
@@ -221,7 +216,7 @@ function successHint(
  * count that does not finish reports a note instead of a number.
  */
 async function countMatchingRows(
-  connection: typeof databaseConnections.$inferSelect,
+  connection: EnabledConnection,
   engine: DbEngineType,
   query: string,
   timeoutMs: number,
@@ -237,7 +232,7 @@ async function countMatchingRows(
     };
   }
   try {
-    const executor = await getExecutor(connection.id, connection as DbConfig);
+    const executor = await getExecutor(connection.id, connection);
     const counted = await withTimeout(
       executor.queryDetailed<{ total_rows: unknown }>(countSql, { timeoutMs }),
       timeoutMs + CLIENT_GUARD_MARGIN_MS,
@@ -254,12 +249,11 @@ async function countMatchingRows(
   }
 }
 
-type Connection = typeof databaseConnections.$inferSelect;
 type ExecutedQueryAnalysis = Extract<QueryAnalysis, { ok: true }>;
 
 /** Everything a single query run needs besides its SQL text. */
 interface QueryContext {
-  connection: Connection;
+  connection: EnabledConnection;
   engine: DbEngineType;
   policy: PrivacyPolicy;
   source: ProtectedQueryOptions["source"];
@@ -271,7 +265,7 @@ interface AuditEntry {
   query: string;
   executionTimeMs: number;
   rowCount: number | null;
-  status: "success" | "blocked" | "error" | "timeout";
+  status: QueryLogStatus;
   error: string | null;
   privacySummary?: string | null;
 }
@@ -347,11 +341,11 @@ function readOnlyHint(engine: DbEngineType): string {
 
 /** Runs the SQL on the connection's executor, racing it against the client-side guard. */
 async function executeWithGuard(
-  connection: Connection,
+  connection: EnabledConnection,
   sql: string,
   timeoutMs: number,
 ): Promise<DetailedResult<Record<string, unknown>>> {
-  const executor = await getExecutor(connection.id, connection as DbConfig);
+  const executor = await getExecutor(connection.id, connection);
   return withTimeout(
     executor.queryDetailed<Record<string, unknown>>(sql, { timeoutMs }),
     // The server-side limit fires first; this guard covers engines without one.
@@ -383,12 +377,9 @@ async function reportExecutionFailure(
   const hint = timedOut
     ? timeoutHint(timeoutMs, clientGuard)
     : (driverErrorHint(raw, ctx.engine) ?? errorHint(raw, ctx.engine));
-  const details = timedOut
-    ? {
-        timeout_ms: timeoutMs,
-        elapsed_ms: executionTimeMs,
-        cancelled_by: clientGuard ? ("client_guard" as const) : ("database" as const),
-      }
+  const cancelledBy: QueryErrorPayload["cancelled_by"] = clientGuard ? "client_guard" : "database";
+  const details: Partial<TimeoutDetails> = timedOut
+    ? { timeout_ms: timeoutMs, elapsed_ms: executionTimeMs, cancelled_by: cancelledBy }
     : {};
   return { ...errorResult(message, hint, ctx.policy.mode, details), executionTimeMs };
 }
@@ -484,24 +475,11 @@ export async function runProtectedQuery(
   limit: number | undefined,
   options: ProtectedQueryOptions,
 ): Promise<ProtectedQueryResult> {
-  const [connection] = await db
-    .select()
-    .from(databaseConnections)
-    .where(eq(databaseConnections.id, id));
-  if (!connection) {
-    return errorResult(
-      `Database "${id}" not found.`,
-      "Call list_databases to get valid database_id values.",
-    );
-  }
-  if (connection.status !== "enabled") {
-    return errorResult(
-      `Database "${connection.name}" is disabled.`,
-      "Ask the user to enable the database in DB MCP (Connections) before querying.",
-    );
-  }
+  const lookup = await findEnabledConnection(id);
+  if (!lookup.ok) return errorResult(lookup.error, lookup.hint);
+  const connection = lookup.connection;
+  const engine = connection.type;
 
-  const engine = connection.type as DbEngineType;
   const policy = options.policy ?? (await getGlobalPolicy());
   // Only AI client queries are attributed; the app's preview runs outside an MCP request.
   const client = options.source === "mcp" ? currentMcpClient() : null;

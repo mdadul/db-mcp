@@ -1,34 +1,30 @@
-import { eq } from "drizzle-orm";
-
-import { db } from "../../db/client.ts";
-import { databaseConnections } from "../../db/schema.ts";
 import { sanitizeErrorMessage } from "../../privacy/engine.ts";
-import { tableMatches } from "../../privacy/rules.ts";
+import { isHiddenTable } from "../../privacy/rules.ts";
 import { getGlobalPolicy } from "../../privacy/store.ts";
+import { findEnabledConnection } from "../../services/connections.ts";
 import { getExecutor } from "../../services/connPool.ts";
-import type { DbConfig } from "../../services/dbExecutor.ts";
 import { searchTables } from "./tableSearch.ts";
 
-export async function getDatabaseSchema(databaseId: string, filter?: string): Promise<string> {
-  const [conn] = await db
-    .select()
-    .from(databaseConnections)
-    .where(eq(databaseConnections.id, databaseId));
+interface TableEntry {
+  table_name: string;
+  table_type: string | null;
+}
 
-  if (!conn)
-    return JSON.stringify({
-      error: `Database "${databaseId}" not found.`,
-      hint: "Call list_databases to get valid database_id values.",
-    });
-  if (conn.status !== "enabled")
-    return JSON.stringify({
-      error: `Database "${conn.name}" is disabled.`,
-      hint: "Ask the user to enable the database in DB MCP (Connections) before querying.",
-    });
+function hasTableName(entry: {
+  table_name: string | null;
+  table_type: string | null;
+}): entry is TableEntry {
+  return typeof entry.table_name === "string" && entry.table_name.length > 0;
+}
+
+export async function getDatabaseSchema(databaseId: string, filter?: string): Promise<string> {
+  const lookup = await findEnabledConnection(databaseId);
+  if (!lookup.ok) return JSON.stringify({ error: lookup.error, hint: lookup.hint });
+  const conn = lookup.connection;
 
   const policy = await getGlobalPolicy();
 
-  const executor = await getExecutor(conn.id, conn as DbConfig);
+  const executor = await getExecutor(conn.id, conn);
 
   interface TableRow {
     table_name?: string | null;
@@ -81,21 +77,14 @@ export async function getDatabaseSchema(databaseId: string, filter?: string): Pr
   }
 
   const normalizedTables = tables
-    .map((t) => {
-      const tableName = t?.table_name ?? t?.TABLE_NAME ?? null;
-      const tableType = t?.table_type ?? t?.TABLE_TYPE ?? null;
-      return {
-        table_name: tableName,
-        table_type: tableType,
-      };
-    })
-    .filter((t) => typeof t.table_name === "string" && t.table_name.length > 0) as {
-    table_name: string;
-    table_type: string | null;
-  }[];
+    .map((t) => ({
+      table_name: t?.table_name ?? t?.TABLE_NAME ?? null,
+      table_type: t?.table_type ?? t?.TABLE_TYPE ?? null,
+    }))
+    .filter(hasTableName);
 
   const visibleTables = normalizedTables.filter(
-    (table) => !policy.hiddenTables.some((hidden) => tableMatches(hidden, table.table_name)),
+    (table) => !isHiddenTable(policy.hiddenTables, table.table_name),
   );
 
   // Hidden tables are removed before ranking, so they can never appear as a suggestion either.

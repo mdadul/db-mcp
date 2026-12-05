@@ -3,6 +3,10 @@ import { check, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 const nowMs = sql`(unixepoch() * 1000)`;
 
+/** Outcome recorded for each query attempt in query_logs.status. */
+export const QUERY_LOG_STATUSES = ["success", "error", "timeout", "blocked"] as const;
+export type QueryLogStatus = (typeof QUERY_LOG_STATUSES)[number];
+
 export const databaseConnections = sqliteTable("database_connections", {
   id: text("id")
     .primaryKey()
@@ -31,6 +35,8 @@ export const databaseConnections = sqliteTable("database_connections", {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(nowMs),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(nowMs),
 });
+
+export type DatabaseConnectionRow = typeof databaseConnections.$inferSelect;
 
 /** One policy shared by all database connections. The only valid id is 1. */
 export const privacyPolicy = sqliteTable(

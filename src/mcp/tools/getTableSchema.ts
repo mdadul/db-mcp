@@ -1,14 +1,11 @@
-import { eq } from "drizzle-orm";
-
 import type { DbEngineType } from "../../api/routes/databases/types.ts";
-import { db } from "../../db/client.ts";
-import { databaseConnections } from "../../db/schema.ts";
 import { sanitizeErrorMessage, scanText } from "../../privacy/engine.ts";
 import type { PrivacyPolicy } from "../../privacy/policy.ts";
-import { decideColumn, tableMatches } from "../../privacy/rules.ts";
+import { decideColumn, isHiddenTable } from "../../privacy/rules.ts";
 import { getGlobalPolicy } from "../../privacy/store.ts";
+import { findEnabledConnection } from "../../services/connections.ts";
 import { getExecutor } from "../../services/connPool.ts";
-import type { DbConfig, DbExecutor } from "../../services/dbExecutor.ts";
+import type { DbExecutor } from "../../services/dbExecutor.ts";
 import { parseRedshiftDistKey, splitQualifiedTableName } from "./redshiftMeta.ts";
 import { parseMysqlEnumValues, quoteSqliteIdentifier, schemaFallbackHint } from "./schemaNotes.ts";
 
@@ -414,27 +411,13 @@ function schemaHint(
 }
 
 export async function getTableSchema(databaseId: string, tableName: string): Promise<string> {
-  const [conn] = await db
-    .select()
-    .from(databaseConnections)
-    .where(eq(databaseConnections.id, databaseId));
+  const lookup = await findEnabledConnection(databaseId);
+  if (!lookup.ok) return errorJson(lookup.error, lookup.hint);
+  const conn = lookup.connection;
+  const engine = conn.type;
 
-  if (!conn) {
-    return errorJson(
-      `Database "${databaseId}" not found.`,
-      "Call list_databases to get valid database_id values.",
-    );
-  }
-  if (conn.status !== "enabled") {
-    return errorJson(
-      `Database "${conn.name}" is disabled.`,
-      "Ask the user to enable the database in DB MCP (Connections) before querying.",
-    );
-  }
-
-  const engine = conn.type as DbEngineType;
   const policy = await getGlobalPolicy();
-  if (policy.hiddenTables.some((hidden) => tableMatches(hidden, tableName))) {
+  if (isHiddenTable(policy.hiddenTables, tableName)) {
     // A hidden table looks the same as a missing one. A MongoDB collection gets an empty result
     // instead, which is how an empty collection is reported.
     if (engine === "mongodb") {
@@ -457,7 +440,7 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
 
   let metadata: TableMetadata;
   try {
-    const executor = await getExecutor(conn.id, conn as DbConfig);
+    const executor = await getExecutor(conn.id, conn);
     metadata = await readMetadata(engine, executor, conn.databaseName, tableName);
   } catch (err: unknown) {
     const cleanMsg = sanitizeErrorMessage(err instanceof Error ? err.message : String(err), policy);

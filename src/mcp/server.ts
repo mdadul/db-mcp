@@ -3,6 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 
 import { logToolCall } from "../db/logToolCall.ts";
+import { LIMIT_BOUNDS } from "../privacy/constants.ts";
 import { MAX_ROWS } from "../query/safety.ts";
 import {
   clientFromInitialize,
@@ -89,17 +90,17 @@ function registerTools(server: McpServer) {
           .number()
           .int()
           .min(1)
-          .max(1000)
+          .max(LIMIT_BOUNDS.maxRows.max)
           .optional()
           .describe(`Maximum rows to return (default: ${MAX_ROWS}).`),
         timeout_ms: z
           .number()
           .int()
-          .min(1000)
-          .max(120_000)
+          .min(LIMIT_BOUNDS.timeoutMs.min)
+          .max(LIMIT_BOUNDS.timeoutMs.max)
           .optional()
           .describe(
-            "Maximum time to wait for the database, in milliseconds (1000-120000). Defaults to the global policy's timeout (10000). Raise it only for analytical queries that are known to be slow.",
+            `Maximum time to wait for the database, in milliseconds (${LIMIT_BOUNDS.timeoutMs.min}-${LIMIT_BOUNDS.timeoutMs.max}). Defaults to the global policy's timeout. Raise it only for analytical queries that are known to be slow.`,
           ),
         include_total: z
           .boolean()

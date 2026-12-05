@@ -6,6 +6,13 @@ import { closingQuoteEnd } from "./safety.ts";
  * database round trip, and the message names the construct and a supported equivalent.
  */
 
+/** Redshift constructs that fail at execution, and the supported form of each. */
+const REDSHIFT_STRING_AGG_NAME = "STRING_AGG";
+const REDSHIFT_STRING_AGG_FIX =
+  "Use LISTAGG instead, for example LISTAGG(name, ', ') WITHIN GROUP (ORDER BY name).";
+const REDSHIFT_CONCAT_FIX =
+  "Chain the pieces with ||, and cast non-text values first, for example CAST(id AS VARCHAR) || ' - ' || name.";
+
 export interface LintIssue {
   error: string;
   hint: string;
@@ -81,8 +88,8 @@ function redshiftIssue(sql: string): LintIssue | null {
   const code = blankQuoted(sql);
   if (/\bSTRING_AGG\s*\(/i.test(code)) {
     return {
-      error: "STRING_AGG is not supported on Redshift.",
-      hint: "Use LISTAGG instead, for example LISTAGG(name, ', ') WITHIN GROUP (ORDER BY name).",
+      error: `${REDSHIFT_STRING_AGG_NAME} is not supported on Redshift.`,
+      hint: REDSHIFT_STRING_AGG_FIX,
     };
   }
   for (const open of callOpenings(code, "concat")) {
@@ -90,7 +97,7 @@ function redshiftIssue(sql: string): LintIssue | null {
     if (args > 2) {
       return {
         error: `CONCAT takes exactly two arguments on Redshift, but this call passes ${args}.`,
-        hint: "Chain the pieces with ||, and cast non-text values first, for example CAST(id AS VARCHAR) || ' - ' || name.",
+        hint: REDSHIFT_CONCAT_FIX,
       };
     }
   }
@@ -123,10 +130,10 @@ export function lintQuery(sql: string, engine: DbEngineType): LintIssue | null {
  */
 export function driverErrorHint(message: string, engine: DbEngineType): string | null {
   if (/string_agg/i.test(message) && engine === "redshift") {
-    return "STRING_AGG is not supported on Redshift. Use LISTAGG(column, ', ') WITHIN GROUP (ORDER BY column).";
+    return `${REDSHIFT_STRING_AGG_NAME} is not supported on Redshift. ${REDSHIFT_STRING_AGG_FIX}`;
   }
   if (/\bconcat\b/i.test(message) && engine === "redshift") {
-    return "Redshift CONCAT takes exactly two text arguments. Chain pieces with || and CAST numbers, for example CAST(id AS VARCHAR) || ' - ' || name.";
+    return `Redshift CONCAT takes exactly two text arguments. ${REDSHIFT_CONCAT_FIX}`;
   }
   if (/operator does not exist:.*\|\|/i.test(message) || /\|\|.*does not exist/i.test(message)) {
     return "The || operator needs text on both sides. CAST numeric or date columns to VARCHAR first, for example CAST(id AS VARCHAR).";

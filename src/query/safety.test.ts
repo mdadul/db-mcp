@@ -202,8 +202,7 @@ describe("totalCountQuery", () => {
     assert.match(sql ?? "", /\(SELECT \* FROM big LIMIT 5\) a\n\) AS db_mcp_total$/);
   });
 
-  test("returns null for FETCH FIRST and for mongodb", () => {
+  test("returns null for FETCH FIRST", () => {
     assert.equal(totalCountQuery("SELECT * FROM big FETCH FIRST 5 ROWS ONLY"), null);
-    assert.equal(totalCountQuery("{}", "mongodb"), null);
   });
 });
