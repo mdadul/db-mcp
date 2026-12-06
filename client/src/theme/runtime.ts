@@ -3,10 +3,13 @@ import { INTERFACE_FONT_SIZES } from "@/platform/types";
 
 import { pickAccentForeground } from "./contrast";
 import {
+  forcedMode,
   pickThemeVariant,
+  supportsBothModes,
   themeSettingsSchema,
   type SemanticToken,
   type ThemeDefinition,
+  type ThemeMode,
   type ThemeSettings,
 } from "./schema";
 import { builtInThemes, getBuiltInTheme } from "./themes";
@@ -256,11 +259,14 @@ function getDefaultTheme(): ThemeDefinition {
   return theme;
 }
 
-function resolveMode(theme: ThemeDefinition, mode: ThemeSettings["mode"]): "light" | "dark" {
-  if (!theme.variants.light) return "dark";
-  if (!theme.variants.dark) return "light";
+/** Resolves a light/dark preference. "system" follows the operating system's appearance. */
+export function resolvePreferredMode(mode: ThemeSettings["mode"]): ThemeMode {
   if (mode === "light" || mode === "dark") return mode;
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function resolveMode(theme: ThemeDefinition, mode: ThemeSettings["mode"]): ThemeMode {
+  return forcedMode(theme) ?? resolvePreferredMode(mode);
 }
 
 function applyDefaultTheme(): void {
@@ -281,8 +287,7 @@ function applyDefaultTheme(): void {
 
 export function installSystemModeListener(settings: ThemeApplication): () => void {
   const theme = resolveTheme(settings.themeId, settings.customThemes);
-  if (settings.mode !== "system" || !theme.variants.light || !theme.variants.dark)
-    return () => undefined;
+  if (settings.mode !== "system" || !supportsBothModes(theme)) return () => undefined;
   const media = window.matchMedia("(prefers-color-scheme: dark)");
   const listener = () => applyTheme({ ...settings, mode: "system" });
   media.addEventListener("change", listener);
@@ -295,12 +300,7 @@ export function resolveThemeSnapshot(settingsInput: ThemeApplication): ThemeSnap
   const resolvedSettings = {
     ...settings,
     themeId: theme.id,
-    mode:
-      theme.variants.light && theme.variants.dark
-        ? settings.mode
-        : theme.variants.dark
-          ? ("dark" as const)
-          : ("light" as const),
+    mode: supportsBothModes(theme) ? settings.mode : (forcedMode(theme) ?? "dark"),
     accent: theme.allowsAccent ? settings.accent : ("blue" as const),
   };
   const mode = resolveMode(theme, resolvedSettings.mode);
@@ -712,12 +712,7 @@ function isVariableMap(value: unknown): value is Record<string, string> {
 }
 
 function setSnapshot(snapshot: ThemeSnapshot): void {
-  const mode =
-    snapshot.modePreference === "system"
-      ? window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-      : snapshot.modePreference;
+  const mode = resolvePreferredMode(snapshot.modePreference);
   const variables =
     snapshot.modePreference === "system"
       ? (snapshot.systemVariants?.[mode] ?? snapshot.variables)

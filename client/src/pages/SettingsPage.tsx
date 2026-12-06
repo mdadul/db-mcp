@@ -32,11 +32,11 @@ import { SettingsGroup } from "@/components/ui/SettingsGroup";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { Switch } from "@/components/ui/Switch";
+import { AppearanceSettings } from "@/features/appearance/components/AppearanceSettings";
 import { GlobalPrivacySettings } from "@/features/privacy/GlobalPrivacySettings";
 import { platform } from "@/platform";
 import { useRestartServer, useServerInfo, useSettings, useUpdateSettings } from "@/platform/hooks";
 import type { AppSettings } from "@/platform/types";
-import { AppearanceSettings } from "@/theme/AppearanceSettings";
 
 const DEFAULT_PORT = 4080;
 type CloseBehavior = "quit" | "tray" | "background";

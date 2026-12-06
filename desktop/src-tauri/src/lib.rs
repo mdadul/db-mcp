@@ -5,6 +5,7 @@ mod launch;
 mod secrets;
 mod settings;
 mod supervisor;
+mod theme_contract;
 mod tray;
 
 use std::{

@@ -1,0 +1,17 @@
+{
+  "$comment": "Shared theme contract. Read by client/src/theme/schema.ts and desktop/src-tauri/src/theme_contract.rs. Keep the built-in list in sync with themes.ts (a test enforces this).",
+  "themeIdMaxLength": 40,
+  "themeNameMaxLength": 80,
+  "builtInThemeIds": [
+    "default",
+    "graphite",
+    "nord",
+    "solarized",
+    "github",
+    "catppuccin",
+    "dracula",
+    "rose-pine",
+    "high-contrast",
+    "gruvbox"
+  ]
+}
