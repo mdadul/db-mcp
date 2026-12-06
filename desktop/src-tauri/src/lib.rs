@@ -21,6 +21,15 @@ use tauri::{Manager, RunEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::Mutex;
 
+/// Name shown in the window title, tray tooltip, and tray menu. Debug builds get a "Dev" suffix so
+/// they can be told apart from the installed app. The bundle identifier is not changed, so dev
+/// builds keep their existing data, keychain entries, and launch agents.
+pub(crate) const APP_DISPLAY_NAME: &str = if cfg!(debug_assertions) {
+    "DB MCP Dev"
+} else {
+    "DB MCP"
+};
+
 pub fn run() {
     panic::set_hook(Box::new(|panic_info| {
         let message = panic_info
@@ -112,8 +121,9 @@ pub fn run() {
 
             let settings = app.state::<settings::SettingsStore>().get();
             let hidden = settings.start_hidden && std::env::args().any(|arg| arg == "--hidden");
-            if !hidden {
-                if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_title(APP_DISPLAY_NAME)?;
+                if !hidden {
                     window.show()?;
                 }
             }

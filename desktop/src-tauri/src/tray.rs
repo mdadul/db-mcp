@@ -9,6 +9,7 @@ use tauri::{
 use crate::{
     commands,
     supervisor::{ServerInfo, ServerState},
+    APP_DISPLAY_NAME,
 };
 
 const OPEN: &str = "open";
@@ -25,10 +26,22 @@ pub fn install(
     *STATUS_MENU_ITEM
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status.clone());
-    let open = MenuItem::with_id(app, OPEN, "Open DB MCP", true, None::<&str>)?;
+    let open = MenuItem::with_id(
+        app,
+        OPEN,
+        format!("Open {APP_DISPLAY_NAME}"),
+        true,
+        None::<&str>,
+    )?;
     let restart = MenuItem::with_id(app, RESTART, "Restart server", true, None::<&str>)?;
     let logs = MenuItem::with_id(app, LOGS, "Open logs", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, QUIT, "Quit DB MCP", true, None::<&str>)?;
+    let quit = MenuItem::with_id(
+        app,
+        QUIT,
+        format!("Quit {APP_DISPLAY_NAME}"),
+        true,
+        None::<&str>,
+    )?;
     let menu = Menu::with_items(
         app,
         &[
@@ -42,7 +55,7 @@ pub fn install(
     )?;
     let mut tray = TrayIconBuilder::with_id("main")
         .menu(&menu)
-        .tooltip("DB MCP")
+        .tooltip(APP_DISPLAY_NAME)
         .on_menu_event(move |app, event| match event.id().as_ref() {
             OPEN => show_main(app),
             RESTART => {
