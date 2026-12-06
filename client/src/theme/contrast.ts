@@ -1,5 +1,8 @@
 import { cssColorSchema, semanticTokens, type ThemeDefinition, type ThemeVariant } from "./schema";
 
+/** WCAG 2.x minimum contrast ratio for normal body text (level AA). */
+export const WCAG_AA_TEXT_RATIO = 4.5;
+
 type Rgb = readonly [number, number, number];
 
 function parseColor(value: string): Rgb | undefined {
@@ -99,6 +102,11 @@ export function checkThemeContrast(theme: ThemeDefinition): ContrastFinding[] {
   });
 }
 
+/** Only the pairs that fail WCAG AA text contrast. */
+export function contrastFailures(theme: ThemeDefinition): ContrastFinding[] {
+  return checkThemeContrast(theme).filter((finding) => !finding.passesAA);
+}
+
 function checkVariantContrast(
   variant: ThemeVariant,
   variantName: "light" | "dark",
@@ -112,7 +120,7 @@ function checkVariantContrast(
         variant: variantName,
         pair: `${foreground}/${background}`,
         ratio,
-        passesAA: ratio !== undefined && ratio >= 4.5,
+        passesAA: ratio !== undefined && ratio >= WCAG_AA_TEXT_RATIO,
       };
     }),
   );

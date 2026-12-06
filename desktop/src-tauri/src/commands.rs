@@ -11,6 +11,7 @@ use crate::{
     launch::{self, Lifecycle},
     settings::{AppSettings, SettingsPatch, SettingsStore},
     supervisor::{ServerInfo, Supervisor},
+    theme_contract,
 };
 
 pub(crate) type SupervisorState = Arc<Mutex<Option<Supervisor>>>;
@@ -92,29 +93,6 @@ pub fn open_logs_dir(app: AppHandle) -> Result<(), String> {
 }
 
 const MAX_THEME_SIZE: usize = 256 * 1024;
-const BUILT_IN_THEME_IDS: &[&str] = &[
-    "default",
-    "graphite",
-    "nord",
-    "solarized",
-    "github",
-    "catppuccin",
-    "dracula",
-    "rose-pine",
-    "high-contrast",
-];
-
-fn validate_custom_theme_id(id: &str) -> Result<(), String> {
-    if id.is_empty()
-        || id.len() > 40
-        || !id
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-    {
-        return Err("Theme id must match ^[a-z0-9-]{1,40}$".to_owned());
-    }
-    Ok(())
-}
 
 fn custom_themes_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
@@ -168,14 +146,9 @@ pub fn install_custom_theme(app: AppHandle, json: String) -> Result<String, Stri
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| "Theme JSON must include a string name".to_owned())?
         .to_owned();
-    if name.trim().is_empty() {
-        return Err("Theme name cannot be empty".to_owned());
-    }
-    if name.len() > 80 {
-        return Err("Theme name must be 80 characters or fewer".to_owned());
-    }
-    validate_custom_theme_id(&id)?;
-    if BUILT_IN_THEME_IDS.contains(&id.as_str()) {
+    theme_contract::validate_theme_name(&name)?;
+    theme_contract::validate_theme_id(&id)?;
+    if theme_contract::is_built_in_theme_id(&id) {
         return Err("A built-in theme cannot be replaced".to_owned());
     }
     let directory = custom_themes_dir(&app)?;
@@ -198,25 +171,12 @@ pub fn install_custom_theme(app: AppHandle, json: String) -> Result<String, Stri
 
 #[tauri::command]
 pub fn delete_custom_theme(app: AppHandle, id: String) -> Result<(), String> {
-    validate_custom_theme_id(&id)?;
-    if BUILT_IN_THEME_IDS.contains(&id.as_str()) {
+    theme_contract::validate_theme_id(&id)?;
+    if theme_contract::is_built_in_theme_id(&id) {
         return Err("A built-in theme cannot be deleted".to_owned());
     }
     let path = custom_themes_dir(&app)?.join(format!("{id}.json"));
     fs::remove_file(path).map_err(|error| format!("Could not delete custom theme: {error}"))
-}
-
-#[cfg(test)]
-mod theme_tests {
-    use super::*;
-
-    #[test]
-    fn custom_theme_id_validation_accepts_safe_id_and_rejects_paths() {
-        assert!(validate_custom_theme_id("my-dark-theme-2").is_ok());
-        assert!(validate_custom_theme_id("../outside").is_err());
-        assert!(validate_custom_theme_id("UPPERCASE").is_err());
-        assert!(validate_custom_theme_id(&"a".repeat(41)).is_err());
-    }
 }
 
 #[tauri::command]

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Command } from "cmdk";
 import {
   Activity,
+  Bot,
   Command as CommandIcon,
   Copy,
   Database,
@@ -13,7 +14,6 @@ import {
   Plus,
   RotateCw,
   Settings,
-  Users,
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -33,19 +33,19 @@ import { Kbd } from "@/components/ui/Kbd";
 import { ShortcutSheet } from "@/components/ui/ShortcutSheet";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { useCustomThemes } from "@/features/appearance/hooks/useCustomThemes";
 import { databaseApi } from "@/features/databases/api/databaseApi";
 import { formatShortcut, getShortcut, shortcutOsForPlatform } from "@/lib/shortcuts";
 import { platform } from "@/platform";
 import { useRestartServer, useServerInfo, useSettings } from "@/platform/hooks";
 import { installThemeApplication, registerCustomThemes } from "@/theme/runtime";
-import { themeSchema } from "@/theme/schema";
 import { builtInThemeIds } from "@/theme/themes";
 
 const RAIL_EXPANDED_KEY = "dbmcp.railExpanded";
 
 const navigation = [
   { to: "/connections", label: "Connections", icon: Database, shortcut: "gotoConnections" },
-  { to: "/ai-clients", label: "AI Clients", icon: Users, shortcut: "gotoAiClients" },
+  { to: "/ai-clients", label: "AI Clients", icon: Bot, shortcut: "gotoAiClients" },
   { to: "/activity", label: "Activity", icon: Activity, shortcut: "gotoActivity" },
   { to: "/settings", label: "Settings", icon: Settings, shortcut: "gotoSettings" },
 ] as const;
@@ -66,19 +66,7 @@ export function AppShell() {
   const { data: serverInfo } = useServerInfo();
   const { data: settings } = useSettings();
   const { data: databases } = useQuery({ queryKey: ["databases"], queryFn: databaseApi.list });
-  const { data: customThemes = [], isSuccess: customThemesLoaded } = useQuery({
-    queryKey: ["platform", "custom-themes"],
-    queryFn: async () =>
-      (await platform.listCustomThemes()).flatMap((json) => {
-        try {
-          const parsed: unknown = JSON.parse(json);
-          const result = themeSchema.safeParse(parsed);
-          return result.success ? [result.data] : [];
-        } catch {
-          return [];
-        }
-      }),
-  });
+  const { data: customThemes = [], isSuccess: customThemesLoaded } = useCustomThemes();
   const restartServer = useRestartServer();
   const navigate = useNavigate();
   const queryClient = useQueryClient();

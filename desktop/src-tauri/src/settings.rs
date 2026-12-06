@@ -256,15 +256,7 @@ impl SettingsStore {
         if !valid_custom_font_name(&updated.code_font_custom) {
             return Err("Custom code font must be at most 64 letters, numbers, spaces, hyphens, or underscores".to_owned());
         }
-        if updated.theme_id.is_empty()
-            || updated.theme_id.len() > 40
-            || !updated
-                .theme_id
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-        {
-            return Err("Theme id must match ^[a-z0-9-]{1,40}$".to_owned());
-        }
+        crate::theme_contract::validate_theme_id(&updated.theme_id)?;
         if let Some(path) = self.path.as_ref() {
             write_atomic(path, &updated)?;
         }
