@@ -1,0 +1,128 @@
+---
+import Article from "../layouts/Article.astro";
+
+const faqs = [
+  {
+    q: "Does DB MCP work with MariaDB and PlanetScale?",
+    a: "Yes, for MariaDB and for MySQL-compatible hosts such as PlanetScale and Amazon RDS for MySQL. Add the connection as MySQL, enter the host and the read-only user, and turn on SSL when the host requires it.",
+  },
+  {
+    q: "Which MySQL privileges should the agent have?",
+    a: "Only SELECT, on the databases it needs. Do not grant INSERT, UPDATE, DELETE or any administrative privilege. DB MCP rejects write statements too, but the database should not allow them in the first place.",
+  },
+  {
+    q: "What happens with a slow query?",
+    a: "DB MCP sets a server-side execution limit on the session, so MySQL stops a query that runs too long. Keep the limit in mind when the agent runs large joins on a busy production server.",
+  },
+];
+
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqs.map((f) => ({
+    "@type": "Question",
+    name: f.q,
+    acceptedAnswer: { "@type": "Answer", text: f.a },
+  })),
+};
+---
+
+<Article
+  title="MySQL MCP Server: Read-Only Access for AI Agents"
+  description="Read-only MySQL and MariaDB MCP server for Claude, Cursor and VS Code. Credentials stay encrypted on your computer, writes are blocked and data is masked."
+  kicker="MySQL"
+  heading="MySQL MCP server for AI agents"
+  updated="2026-12-11"
+>
+  <Fragment slot="head">
+    <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
+  </Fragment>
+
+  <p>
+    DB MCP is a MySQL MCP server for your desktop. It connects to MySQL and MariaDB, and gives your
+    AI client a small set of read-only tools: list the connections, browse tables, read column
+    definitions and run safe queries. Nothing goes through a hosted service, and the MCP endpoint
+    only listens on <code>127.0.0.1</code>.
+  </p>
+
+  <h2>What the agent can do</h2>
+  <ul>
+    <li>
+      <code>list_databases</code> returns each enabled connection with its database type and
+      environment label.
+    </li>
+    <li>
+      <code>get_database_schema</code> lists tables, with an optional name filter.
+    </li>
+    <li>
+      <code>get_table_schema</code> returns columns, keys and indexes for one table.
+    </li>
+    <li>
+      <code>execute_read_query</code> runs <code>SELECT</code>, <code>EXPLAIN</code>,{" "}
+      <code>DESCRIBE</code> or <code>SHOW</code>, with 100 rows by default and 1000 at most.
+    </li>
+  </ul>
+
+  <h2>Create a read-only MySQL user</h2>
+  <p>
+    Create a user for DB MCP and grant it <code>SELECT</code> only. Replace
+    <code>shop</code> with your database name:
+  </p>
+  <pre><code>{`CREATE USER 'db_mcp_reader'@'%' IDENTIFIED BY 'use-a-long-random-password';
+GRANT SELECT ON shop.* TO 'db_mcp_reader'@'%';`}</code></pre>
+  <p>
+    If you restrict the user to one host, use that host instead of <code>%</code>. Do not reuse an
+    application account that can write.
+  </p>
+
+  <h2>Add the connection in DB MCP</h2>
+  <ol>
+    <li>
+      In DB MCP, choose <strong>Connections → New connection</strong> and select MySQL.
+    </li>
+    <li>
+      Enter the host, port, database and the <code>db_mcp_reader</code> credentials. Turn on SSL if
+      the server requires it.
+    </li>
+    <li>
+      Select <strong>Test Connection</strong>. Give the connection a clear name such as{" "}
+      <code>Shop prod</code>, and set its environment label.
+    </li>
+    <li>
+      Open <strong>AI Clients</strong>, install the config for your client, and restart the client.
+    </li>
+  </ol>
+  <p>
+    See the{" "}
+    <a href="/connect-claude-to-database/">guide to connecting Claude and Cursor to a database</a>{" "}
+    for each client's setup.
+  </p>
+
+  <h2>Read-only checks that run on every query</h2>
+  <ul>
+    <li>Write keywords and multi-statement queries are rejected before they reach MySQL.</li>
+    <li>
+      A query without a <code>LIMIT</code> gets one added, so an unbounded <code>SELECT</code> does
+      not return the whole table.
+    </li>
+    <li>Hidden tables are left out of schema results, and queries that touch them are rejected.</li>
+    <li>Sensitive columns come back masked, such as card numbers and national IDs.</li>
+  </ul>
+
+  <h2>Frequently asked questions</h2>
+  <div class="faq">
+    {faqs.map((f, i) => (
+      <details open={i === 0}>
+        <summary>{f.q}</summary>
+        <p>{f.a}</p>
+      </details>
+    ))}
+  </div>
+
+  <p>
+    Compare this with other database tools in the{" "}
+    <a href="/best-mcp-tools-for-databases/">MCP database tools comparison</a>, or read how to
+    handle several environments in{" "}
+    <a href="/multiple-database-connections/">connecting dev, test, staging and prod databases</a>.
+  </p>
+</Article>

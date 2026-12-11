@@ -4,6 +4,12 @@
 
 ## Guides
 
+- [Connect Claude and Cursor to a database over MCP](https://dbmcp.mdadul.dev/connect-claude-to-database/): set up Claude Desktop, Claude Code, Cursor and VS Code against a local database through MCP.
+- [PostgreSQL MCP server](https://dbmcp.mdadul.dev/postgresql-mcp-server/): read-only PostgreSQL access for AI agents, with a read-only role to create.
+- [MySQL MCP server](https://dbmcp.mdadul.dev/mysql-mcp-server/): read-only MySQL and MariaDB access for AI agents, with a SELECT-only user to create.
+- [MongoDB MCP server](https://dbmcp.mdadul.dev/mongodb-mcp-server/): read-only MongoDB access through checked JSON queries, with a read-only role to create.
+- [SQLite MCP server](https://dbmcp.mdadul.dev/sqlite-mcp-server/): give an AI agent read-only access to local .sqlite files.
+- [Amazon Redshift MCP server](https://dbmcp.mdadul.dev/redshift-mcp-server/): read-only Redshift access over SSL for AI agents.
 - [Best MCP tools for databases (2026)](https://dbmcp.mdadul.dev/best-mcp-tools-for-databases/): compares the kinds of MCP database tool, including DB MCP, with a checklist for choosing one.
 - [Connect dev, test, staging and prod databases](https://dbmcp.mdadul.dev/multiple-database-connections/): how to add several connections with environment labels and keep production safe from AI agents.
 - [Install DB MCP](https://dbmcp.mdadul.dev/install/): download and first-launch steps for macOS, Windows and Linux.

@@ -19,6 +19,17 @@ const cols = [
     ],
   },
   {
+    title: "Databases",
+    links: [
+      { href: "/connect-claude-to-database/", label: "Connect Claude" },
+      { href: "/postgresql-mcp-server/", label: "PostgreSQL" },
+      { href: "/mysql-mcp-server/", label: "MySQL" },
+      { href: "/mongodb-mcp-server/", label: "MongoDB" },
+      { href: "/sqlite-mcp-server/", label: "SQLite" },
+      { href: "/redshift-mcp-server/", label: "Redshift" },
+    ],
+  },
+  {
     title: "Get started",
     links: [
       { href: homeHref("#download"), label: "Download" },
@@ -153,7 +164,7 @@ const cols = [
   }
   .grid {
     display: grid;
-    grid-template-columns: 2fr 1fr 1fr 1fr;
+    grid-template-columns: 1.6fr 1fr 1fr 1fr 1fr;
     gap: 40px;
   }
   .brand {

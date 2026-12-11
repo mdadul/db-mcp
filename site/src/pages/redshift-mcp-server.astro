@@ -1,0 +1,108 @@
+---
+import Article from "../layouts/Article.astro";
+
+const faqs = [
+  {
+    q: "Does DB MCP connect to Redshift over SSL?",
+    a: "Yes. Redshift always requires an encrypted connection, so DB MCP turns SSL on for Redshift connections whatever the form says. You do not need to change anything for it.",
+  },
+  {
+    q: "Can the agent query a Redshift cluster that holds production data?",
+    a: "Yes, with a read-only user. Give the role SELECT on the schemas the agent needs, and use a separate connection with an environment label such as prod so it is clear which cluster the agent is reading.",
+  },
+  {
+    q: "Is there a limit on how long a Redshift query can run?",
+    a: "Yes. DB MCP applies a server-side statement timeout to Redshift queries, so a runaway query is stopped. Very large scans can still take a long time, so start with a filter and a limit.",
+  },
+];
+
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqs.map((f) => ({
+    "@type": "Question",
+    name: f.q,
+    acceptedAnswer: { "@type": "Answer", text: f.a },
+  })),
+};
+---
+
+<Article
+  title="Amazon Redshift MCP Server: Read-Only Access for AI Agents"
+  description="Read-only Amazon Redshift MCP server for Claude, Cursor and VS Code. SSL is always on, writes are blocked and credentials stay encrypted on your computer."
+  kicker="Redshift"
+  heading="Amazon Redshift MCP server for AI agents"
+  updated="2026-12-11"
+>
+  <Fragment slot="head">
+    <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
+  </Fragment>
+
+  <p>
+    DB MCP is an Amazon Redshift MCP server that runs on your computer. It connects to your cluster
+    over SSL, and gives your AI client the tools to list schemas, read table definitions and run
+    read-only queries. Analysts can ask questions of the warehouse in plain language, and the agent
+    cannot change the data.
+  </p>
+
+  <h2>Create a read-only Redshift user</h2>
+  <p>
+    Create a user for DB MCP and grant it read access to the schemas you want the agent to see.
+    Replace <code>public</code> with your schema name:
+  </p>
+  <pre><code>{`CREATE USER db_mcp_reader PASSWORD 'Use-a-long-random-password1';
+GRANT USAGE ON SCHEMA public TO db_mcp_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO db_mcp_reader;
+-- Tables created later need their own grant:
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO db_mcp_reader;`}</code></pre>
+  <p>
+    Redshift passwords need upper- and lowercase letters and a digit. Do not reuse an admin or ETL
+    account for the agent.
+  </p>
+
+  <h2>Add the cluster in DB MCP</h2>
+  <ol>
+    <li>
+      In DB MCP, choose <strong>Connections → New connection</strong> and select Redshift.
+    </li>
+    <li>
+      Enter the cluster endpoint, port, database name and the <code>db_mcp_reader</code>{" "}
+      credentials.
+    </li>
+    <li>
+      Select <strong>Test Connection</strong>. Name the connection after the warehouse, such as{" "}
+      <code>Warehouse prod</code>, and set its environment label.
+    </li>
+    <li>
+      Open <strong>AI Clients</strong>, install the config for your client, and restart the client.
+    </li>
+  </ol>
+
+  <h2>Limits that protect the warehouse</h2>
+  <ul>
+    <li>
+      Write statements and multi-statement queries are rejected before they reach the cluster.
+    </li>
+    <li>
+      Each query has a server-side statement timeout, and results are capped at 100 rows by default
+      and 1000 at most.
+    </li>
+    <li>Sensitive columns come back masked, and hidden tables are left out of schema results.</li>
+  </ul>
+
+  <h2>Frequently asked questions</h2>
+  <div class="faq">
+    {faqs.map((f, i) => (
+      <details open={i === 0}>
+        <summary>{f.q}</summary>
+        <p>{f.a}</p>
+      </details>
+    ))}
+  </div>
+
+  <p>
+    For other engines, see the guides for <a href="/postgresql-mcp-server/">PostgreSQL</a>,{" "}
+    <a href="/mysql-mcp-server/">MySQL</a>, <a href="/mongodb-mcp-server/">MongoDB</a> and{" "}
+    <a href="/sqlite-mcp-server/">SQLite</a>.
+  </p>
+</Article>
