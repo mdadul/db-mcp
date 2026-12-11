@@ -1,0 +1,133 @@
+---
+import Article from "../layouts/Article.astro";
+import { REPO } from "../data/site";
+
+const faqs = [
+  {
+    q: "Can I use DB MCP with Supabase, Neon or Amazon RDS?",
+    a: "Yes. Add the hosted PostgreSQL database with its host, port, database name and read-only user. DB MCP connects over the PostgreSQL protocol, and you can turn on SSL in the connection form when the provider requires it.",
+  },
+  {
+    q: "Does the agent need a PostgreSQL superuser or admin account?",
+    a: "No, and you should not use one. Create a role that only has SELECT on the schemas and tables the agent should read. The database then enforces read-only access, and DB MCP adds its own query checks on top.",
+  },
+  {
+    q: "Can the agent run a slow query that locks my database?",
+    a: "DB MCP runs each query inside a read-only transaction with a server-side timeout, so long queries are stopped. Use a read replica for production if the agent will run large analytical queries.",
+  },
+];
+
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqs.map((f) => ({
+    "@type": "Question",
+    name: f.q,
+    acceptedAnswer: { "@type": "Answer", text: f.a },
+  })),
+};
+---
+
+<Article
+  title="PostgreSQL MCP Server: Read-Only Access for AI Agents"
+  description="Read-only PostgreSQL MCP server for Claude, Cursor and VS Code. Credentials stay encrypted on your computer, writes are blocked and sensitive data is masked."
+  kicker="PostgreSQL"
+  heading="PostgreSQL MCP server for AI agents"
+  updated="2026-12-11"
+>
+  <Fragment slot="head">
+    <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
+  </Fragment>
+
+  <p>
+    DB MCP is a PostgreSQL MCP server that runs on your computer. Your AI client connects to it
+    over <code>127.0.0.1</code>, and the agent can then list tables, read column types and run
+    read-only queries against PostgreSQL. It works with local PostgreSQL and hosted services such as
+    Supabase, Neon and Amazon RDS.
+  </p>
+
+  <h2>What the agent can do</h2>
+  <ul>
+    <li>
+      <code>list_databases</code> returns each enabled connection and its <code>database_id</code>.
+    </li>
+    <li>
+      <code>get_database_schema</code> lists tables. An optional filter keeps large schemas short.
+    </li>
+    <li>
+      <code>get_table_schema</code> returns columns, types, indexes, foreign keys and column comments.
+    </li>
+    <li>
+      <code>execute_read_query</code> runs <code>SELECT</code>, <code>EXPLAIN</code>,{" "}
+      <code>DESCRIBE</code> or <code>SHOW</code>. It returns 100 rows by default and 1000 at most.
+    </li>
+  </ul>
+  <p>
+    Write statements such as <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>,{" "}
+    <code>DROP</code> and multi-statement queries are rejected before they reach PostgreSQL.
+  </p>
+
+  <h2>Create a read-only PostgreSQL role</h2>
+  <p>
+    Give DB MCP its own login role instead of an admin account. This role can read the data but
+    cannot change it:
+  </p>
+  <pre><code>{`CREATE ROLE db_mcp_reader LOGIN PASSWORD 'use-a-long-random-password';
+GRANT USAGE ON SCHEMA public TO db_mcp_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO db_mcp_reader;
+-- Tables created later need their own grant:
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO db_mcp_reader;`}</code></pre>
+  <p>
+    Change <code>public</code> to the schema you want the agent to see. Tables that hold secrets can
+    be hidden in DB MCP's privacy policy, or left out of the grant entirely.
+  </p>
+
+  <h2>Add the connection in DB MCP</h2>
+  <ol>
+    <li>
+      Open DB MCP and choose <strong>Connections → New connection</strong>. Select PostgreSQL.
+    </li>
+    <li>
+      Enter the host, port, database name and the <code>db_mcp_reader</code> user and password.
+      Turn on SSL if your server requires it.
+    </li>
+    <li>
+      Select <strong>Test Connection</strong>, then set an environment label such as dev or prod.
+      Save the connection.
+    </li>
+    <li>
+      Open <strong>AI Clients</strong> and install the config for your client. Restart the client so
+      it loads the new server.
+    </li>
+  </ol>
+  <p>
+    The steps for each client are in the <a href="/connect-claude-to-database/">guide to connecting
+    Claude and Cursor to a database</a>.
+  </p>
+
+  <h2>A typical question</h2>
+  <p>
+    Ask your agent "how many orders did we get last week?". It calls <code>list_databases</code> to
+    find the right connection, then <code>get_database_schema</code> with the filter
+    <code>orders</code> to find the table. It checks the columns with <code>get_table_schema</code>
+    and runs a <code>SELECT</code> with a <code>GROUP BY</code> and a row limit. DB MCP adds
+    <code>LIMIT</code> when the query has none.
+  </p>
+
+  <h2>Frequently asked questions</h2>
+  <div class="faq">
+    {
+      faqs.map((f, i) => (
+        <details open={i === 0}>
+          <summary>{f.q}</summary>
+          <p>{f.a}</p>
+        </details>
+      ))
+    }
+  </div>
+
+  <p>
+    Next, read the <a href="/best-mcp-tools-for-databases/">comparison of MCP database tools</a>, or
+    see the <a href={`${REPO}#readme`}>project README</a> for the full feature list.
+  </p>
+</Article>

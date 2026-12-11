@@ -1,0 +1,130 @@
+---
+import Article from "../layouts/Article.astro";
+
+const faqs = [
+  {
+    q: "Does DB MCP let the agent run MongoDB shell commands?",
+    a: "No. MongoDB queries are a JSON object with a collection and optional filter, projection, sort and limit fields. Shell or JavaScript syntax is not supported, which keeps the query easy to check before it runs.",
+  },
+  {
+    q: "Can the agent use $where, $out or $merge?",
+    a: "No. DB MCP blocks $where, $function, $accumulator, $out and $merge, along with any field outside the allowed set. Those operators can run JavaScript or write data, so they are never sent to the server.",
+  },
+  {
+    q: "Does this work with MongoDB Atlas and self-hosted servers?",
+    a: "Yes. Add the connection with its host and database. For Atlas or another server that requires encryption, turn on the SSL option in the connection form. Create the read-only user in the same database as the data you want to expose.",
+  },
+];
+
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqs.map((f) => ({
+    "@type": "Question",
+    name: f.q,
+    acceptedAnswer: { "@type": "Answer", text: f.a },
+  })),
+};
+---
+
+<Article
+  title="MongoDB MCP Server: Read-Only Access for AI Agents"
+  description="Read-only MongoDB MCP server for Claude, Cursor and VS Code. Queries are checked before they run, unsafe operators are blocked and credentials stay local."
+  kicker="MongoDB"
+  heading="MongoDB MCP server for AI agents"
+  updated="2026-12-11"
+>
+  <Fragment slot="head">
+    <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
+  </Fragment>
+
+  <p>
+    DB MCP is a MongoDB MCP server that runs on your computer. Your AI client can list collections,
+    read their fields and run read-only queries, and every query is checked before MongoDB sees it.
+    It works with MongoDB Atlas, self-hosted servers and Amazon DocumentDB.
+  </p>
+
+  <h2>How the agent writes a MongoDB query</h2>
+  <p>
+    MongoDB has no SQL, so the agent sends a JSON object. It names the collection and can add a
+    filter, a projection, a sort and a limit:
+  </p>
+  <pre><code>{`{
+  "collection": "orders",
+  "filter": { "status": "paid", "total": { "$gt": 100 } },
+  "projection": { "_id": 0, "customer_id": 1, "total": 1, "created_at": 1 },
+  "sort": { "created_at": -1 },
+  "limit": 20
+}`}</code></pre>
+  <p>
+    Those five keys are the only fields allowed. A query without a <code>collection</code> string
+    is rejected, and so is any unknown field. This makes the agent's query easy to review in the
+    DB MCP query log.
+  </p>
+
+  <h2>Create a read-only MongoDB user</h2>
+  <p>
+    Create a user with the built-in <code>read</code> role on the one database the agent needs. Run
+    this in <code>mongosh</code>, and replace <code>shop</code> with your database name:
+  </p>
+  <pre><code>{`use shop
+db.createUser({
+  user: "db_mcp_reader",
+  pwd: passwordPrompt(),
+  roles: [{ role: "read", db: "shop" }]
+})`}</code></pre>
+  <p>
+    The <code>read</code> role allows queries but no writes. Do not give the agent a user with
+    <code>readWrite</code> or an admin role.
+  </p>
+
+  <h2>Add the connection in DB MCP</h2>
+  <ol>
+    <li>
+      In DB MCP, choose <strong>Connections → New connection</strong> and select MongoDB.
+    </li>
+    <li>
+      Enter the host, port and database name, then the <code>db_mcp_reader</code> user and password.
+      Turn on SSL for Atlas and other servers that require it.
+    </li>
+    <li>
+      Select <strong>Test Connection</strong>, set an environment label, and save.
+    </li>
+    <li>
+      Open <strong>AI Clients</strong>, install the config for your client, and restart the client.
+    </li>
+  </ol>
+
+  <h2>Blocked operators and limits</h2>
+  <ul>
+    <li>
+      <code>$where</code>, <code>$function</code>, <code>$accumulator</code>, <code>$out</code> and{" "}
+      <code>$merge</code> are rejected, because they can run code or write data.
+    </li>
+    <li>
+      Results are capped at 100 rows by default and 1000 at most. Queries also have a server-side
+      time limit.
+    </li>
+    <li>
+      Sensitive fields come back masked, and hidden collections are left out of schema results.
+    </li>
+  </ul>
+
+  <h2>Frequently asked questions</h2>
+  <div class="faq">
+    {
+      faqs.map((f, i) => (
+        <details open={i === 0}>
+          <summary>{f.q}</summary>
+          <p>{f.a}</p>
+        </details>
+      ))
+    }
+  </div>
+
+  <p>
+    For the other engines, see the guides for <a href="/postgresql-mcp-server/">PostgreSQL</a>,{" "}
+    <a href="/mysql-mcp-server/">MySQL</a>, <a href="/sqlite-mcp-server/">SQLite</a> and{" "}
+    <a href="/redshift-mcp-server/">Redshift</a>.
+  </p>
+</Article>

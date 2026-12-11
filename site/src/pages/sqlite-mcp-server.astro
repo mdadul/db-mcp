@@ -1,0 +1,114 @@
+---
+import Article from "../layouts/Article.astro";
+
+const faqs = [
+  {
+    q: "Can DB MCP open my SQLite file without changing it?",
+    a: "DB MCP rejects write statements, so the agent cannot change the file through a query. For data you want to protect completely, connect to a copy of the file. SQLite has no user accounts, so the copy is the simplest read-only boundary.",
+  },
+  {
+    q: "Which SQLite files can I add?",
+    a: "Use the file picker in the connection form. It accepts files with the .sqlite, .db and .sqlite3 extensions.",
+  },
+  {
+    q: "Can the agent query more than one SQLite file?",
+    a: "Yes. Each file is its own connection with its own name and environment label, so you can add a sales file and a reporting file and the agent chooses between them by name.",
+  },
+];
+
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqs.map((f) => ({
+    "@type": "Question",
+    name: f.q,
+    acceptedAnswer: { "@type": "Answer", text: f.a },
+  })),
+};
+---
+
+<Article
+  title="SQLite MCP Server: Query Local Database Files with AI"
+  description="Use a SQLite MCP server to let Claude, Cursor or VS Code read your local .sqlite files. Write statements are blocked, and results are row-limited and masked."
+  kicker="SQLite"
+  heading="SQLite MCP server for AI agents"
+  updated="2026-12-11"
+>
+  <Fragment slot="head">
+    <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
+  </Fragment>
+
+  <p>
+    DB MCP is a SQLite MCP server for local database files. Add a <code>.sqlite</code>,
+    <code>.db</code> or <code>.sqlite3</code> file, and your AI client can list its tables, read the
+    column definitions and run read-only queries. SQLite is a file, not a server, so there is no
+    network connection and no separate account to create.
+  </p>
+
+  <h2>Add a SQLite file in DB MCP</h2>
+  <ol>
+    <li>
+      In DB MCP, choose <strong>Connections → New connection</strong> and select SQLite.
+    </li>
+    <li>
+      Use the file picker to choose the database file. Give the connection a clear name such as{" "}
+      <code>Sales local</code>.
+    </li>
+    <li>
+      Select <strong>Test Connection</strong>, set an environment label, and save.
+    </li>
+    <li>
+      Open <strong>AI Clients</strong>, install the config for your client, and restart the client.
+    </li>
+  </ol>
+  <p>
+    The steps for each client are in the <a href="/connect-claude-to-database/">guide to connecting
+    Claude and Cursor to a database</a>.
+  </p>
+
+  <h2>Protect a file you care about</h2>
+  <p>
+    SQLite has no users or grants, so the read-only boundary is the file itself. For data you do not
+    want an agent to touch, copy the file and connect to the copy. Refresh the copy when you need
+    newer data.
+  </p>
+  <p class="callout">
+    DB MCP rejects write keywords and multi-statement queries before they reach SQLite. It also adds
+    a <code>LIMIT</code> to any query that does not have one, so the agent cannot pull a whole table
+    by accident.
+  </p>
+
+  <h2>What the agent can do</h2>
+  <ul>
+    <li>
+      <code>list_databases</code> returns each file connection with its name and environment label.
+    </li>
+    <li>
+      <code>get_database_schema</code> lists tables, with an optional filter for large files.
+    </li>
+    <li>
+      <code>get_table_schema</code> returns columns, keys and indexes for one table.
+    </li>
+    <li>
+      <code>execute_read_query</code> runs <code>SELECT</code>, <code>EXPLAIN</code>,{" "}
+      <code>DESCRIBE</code> or <code>SHOW</code>, with 100 rows by default and 1000 at most.
+    </li>
+  </ul>
+
+  <h2>Frequently asked questions</h2>
+  <div class="faq">
+    {
+      faqs.map((f, i) => (
+        <details open={i === 0}>
+          <summary>{f.q}</summary>
+          <p>{f.a}</p>
+        </details>
+      ))
+    }
+  </div>
+
+  <p>
+    For a server-based engine, see the guides for <a href="/postgresql-mcp-server/">PostgreSQL</a>,{" "}
+    <a href="/mysql-mcp-server/">MySQL</a> and <a href="/mongodb-mcp-server/">MongoDB</a>.
+  </p>
+</Article>

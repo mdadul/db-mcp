@@ -25,6 +25,8 @@ const softwareJsonLd = {
     "Desktop app that gives AI coding agents read-only, encrypted access to PostgreSQL, MySQL, SQLite, Redshift and MongoDB through MCP.",
   url: "https://dbmcp.mdadul.dev/",
   downloadUrl: "https://dbmcp.mdadul.dev/install/",
+  keywords:
+    "MCP server, PostgreSQL MCP server, MySQL MCP server, MongoDB MCP server, SQLite MCP server, Redshift MCP server, connect Claude to database, read-only database access",
   sameAs: [REPO],
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
 };
@@ -40,8 +42,8 @@ const faqJsonLd = {
 ---
 
 <Base
-  title="DB MCP · Read-only database MCP server for AI coding agents"
-  description="Free desktop app with read-only MCP access to PostgreSQL, MySQL, SQLite, Redshift and MongoDB for Claude, Cursor and VS Code. Local, encrypted, masked."
+  title="DB MCP · Read-only PostgreSQL, MySQL & MongoDB MCP server"
+  description="Free desktop MCP server for read-only PostgreSQL, MySQL, SQLite, Redshift and MongoDB access from Claude, Cursor and VS Code. Local, encrypted, masked."
 >
   <Fragment slot="head">
     <script type="application/ld+json" set:html={JSON.stringify(softwareJsonLd)} />

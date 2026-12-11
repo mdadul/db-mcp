@@ -1,0 +1,155 @@
+---
+import Article from "../layouts/Article.astro";
+import { REPO } from "../data/site";
+
+const faqs = [
+  {
+    q: "Why does Claude Desktop show db-mcp as disconnected?",
+    a: "Claude Desktop connects through npx and the mcp-remote package, so Node.js must be installed on your computer. Install Node.js, then run the AI Clients install again. On macOS and Linux the installer records the npx path it found, so Claude Desktop uses the same Node that installed npx.",
+  },
+  {
+    q: "Is Claude Code set up automatically?",
+    a: "No. Claude Code is configured with its own command. DB MCP shows the snippet on the AI Clients page, and you run it once in a terminal: claude mcp add --transport http db-mcp followed by the endpoint URL.",
+  },
+  {
+    q: "Can I connect Claude and Cursor to the same database?",
+    a: "Yes. Every client talks to the same local MCP endpoint, and every client sees the same connections, so you can use the same read-only user and the same environment labels in each one.",
+  },
+];
+
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqs.map((f) => ({
+    "@type": "Question",
+    name: f.q,
+    acceptedAnswer: { "@type": "Answer", text: f.a },
+  })),
+};
+---
+
+<Article
+  title="How to Connect Claude and Cursor to a Database over MCP"
+  description="Step-by-step guide to connecting Claude Desktop, Claude Code, Cursor and VS Code to your database through MCP, with a read-only user and no cloud account."
+  kicker="Guide"
+  heading="Connect Claude and Cursor to your database"
+  updated="2026-12-11"
+>
+  <Fragment slot="head">
+    <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
+  </Fragment>
+
+  <p>
+    An AI coding agent can answer questions about your data only if it can reach the database.
+    The Model Context Protocol (MCP) is the standard way to give it that access. DB MCP runs an MCP
+    server on your computer, so Claude, Cursor and VS Code can query PostgreSQL, MySQL, SQLite,
+    Redshift and MongoDB without an account or a cloud service.
+  </p>
+
+  <h2>Before you start</h2>
+  <ul>
+    <li>
+      Install DB MCP from the <a href="/install/">installation guide</a>. The app must be running
+      while the agent works.
+    </li>
+    <li>
+      Create a read-only user for each database. Do not connect the agent with an admin account.
+    </li>
+    <li>
+      For Claude Desktop, install Node.js, because its connection runs through npx.
+    </li>
+  </ul>
+
+  <h2>1. Add a database connection</h2>
+  <p>
+    In DB MCP, choose <strong>Connections → New connection</strong>, select the database type, and
+    enter its details. Select <strong>Test Connection</strong>, give the connection a clear name, and
+    set an environment label such as dev or prod. Guides for each engine are linked below.
+  </p>
+
+  <h2>2. Connect your AI client</h2>
+  <p>
+    Open <strong>AI Clients</strong> in DB MCP. Each supported client shows whether it was detected
+    and whether DB MCP is already configured for it.
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Client</th>
+          <th scope="col">How to connect</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Claude Desktop</td>
+          <td>Select install. Restart Claude Desktop. Requires Node.js.</td>
+        </tr>
+        <tr>
+          <td>Claude Code</td>
+          <td>Copy the shown command and run it in a terminal once.</td>
+        </tr>
+        <tr>
+          <td>Cursor</td>
+          <td>Select install, then restart Cursor.</td>
+        </tr>
+        <tr>
+          <td>VS Code</td>
+          <td>Select install, then restart the client.</td>
+        </tr>
+        <tr>
+          <td>Windsurf, LM Studio, OpenCode</td>
+          <td>Select install, then restart the client.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    The installer backs up your existing client configuration before it changes the file, and it
+    keeps every other server you have set up.
+  </p>
+
+  <h2>3. Ask a question about your data</h2>
+  <p>
+    Open a chat in your client and ask about your data in plain language. The agent lists your
+    connections, finds the table it needs, reads its columns and runs a read-only query. Name the
+    environment you want, for example "check the orders table on staging", so it uses the right
+    connection.
+  </p>
+
+  <h2>Check the connection</h2>
+  <ul>
+    <li>
+      The AI Clients page shows the endpoint, <code>http://127.0.0.1:4080/mcp</code> by default.
+      You can change the port in Settings.
+    </li>
+    <li>
+      If the client cannot connect, make sure DB MCP is running and that nothing else uses the port.
+    </li>
+  </ul>
+
+  <h2>Database guides</h2>
+  <ul>
+    <li><a href="/postgresql-mcp-server/">PostgreSQL MCP server</a></li>
+    <li><a href="/mysql-mcp-server/">MySQL MCP server</a></li>
+    <li><a href="/mongodb-mcp-server/">MongoDB MCP server</a></li>
+    <li><a href="/sqlite-mcp-server/">SQLite MCP server</a></li>
+    <li><a href="/redshift-mcp-server/">Amazon Redshift MCP server</a></li>
+  </ul>
+
+  <h2>Frequently asked questions</h2>
+  <div class="faq">
+    {
+      faqs.map((f, i) => (
+        <details open={i === 0}>
+          <summary>{f.q}</summary>
+          <p>{f.a}</p>
+        </details>
+      ))
+    }
+  </div>
+
+  <p>
+    The source code and release notes are on <a href={REPO}>GitHub</a>.
+  </p>
+</Article>
