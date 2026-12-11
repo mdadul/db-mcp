@@ -40,8 +40,8 @@ const faqJsonLd = {
   </Fragment>
 
   <p>
-    An AI coding agent can answer questions about your data only if it can reach the database.
-    The Model Context Protocol (MCP) is the standard way to give it that access. DB MCP runs an MCP
+    An AI coding agent can answer questions about your data only if it can reach the database. The
+    Model Context Protocol (MCP) is the standard way to give it that access. DB MCP runs an MCP
     server on your computer, so Claude, Cursor and VS Code can query PostgreSQL, MySQL, SQLite,
     Redshift and MongoDB without an account or a cloud service.
   </p>
@@ -55,16 +55,14 @@ const faqJsonLd = {
     <li>
       Create a read-only user for each database. Do not connect the agent with an admin account.
     </li>
-    <li>
-      For Claude Desktop, install Node.js, because its connection runs through npx.
-    </li>
+    <li>For Claude Desktop, install Node.js, because its connection runs through npx.</li>
   </ul>
 
   <h2>1. Add a database connection</h2>
   <p>
     In DB MCP, choose <strong>Connections → New connection</strong>, select the database type, and
-    enter its details. Select <strong>Test Connection</strong>, give the connection a clear name, and
-    set an environment label such as dev or prod. Guides for each engine are linked below.
+    enter its details. Select <strong>Test Connection</strong>, give the connection a clear name,
+    and set an environment label such as dev or prod. Guides for each engine are linked below.
   </p>
 
   <h2>2. Connect your AI client</h2>
@@ -120,8 +118,8 @@ const faqJsonLd = {
   <h2>Check the connection</h2>
   <ul>
     <li>
-      The AI Clients page shows the endpoint, <code>http://127.0.0.1:4080/mcp</code> by default.
-      You can change the port in Settings.
+      The AI Clients page shows the endpoint, <code>http://127.0.0.1:4080/mcp</code> by default. You
+      can change the port in Settings.
     </li>
     <li>
       If the client cannot connect, make sure DB MCP is running and that nothing else uses the port.
@@ -130,23 +128,31 @@ const faqJsonLd = {
 
   <h2>Database guides</h2>
   <ul>
-    <li><a href="/postgresql-mcp-server/">PostgreSQL MCP server</a></li>
-    <li><a href="/mysql-mcp-server/">MySQL MCP server</a></li>
-    <li><a href="/mongodb-mcp-server/">MongoDB MCP server</a></li>
-    <li><a href="/sqlite-mcp-server/">SQLite MCP server</a></li>
-    <li><a href="/redshift-mcp-server/">Amazon Redshift MCP server</a></li>
+    <li>
+      <a href="/postgresql-mcp-server/">PostgreSQL MCP server</a>
+    </li>
+    <li>
+      <a href="/mysql-mcp-server/">MySQL MCP server</a>
+    </li>
+    <li>
+      <a href="/mongodb-mcp-server/">MongoDB MCP server</a>
+    </li>
+    <li>
+      <a href="/sqlite-mcp-server/">SQLite MCP server</a>
+    </li>
+    <li>
+      <a href="/redshift-mcp-server/">Amazon Redshift MCP server</a>
+    </li>
   </ul>
 
   <h2>Frequently asked questions</h2>
   <div class="faq">
-    {
-      faqs.map((f, i) => (
-        <details open={i === 0}>
-          <summary>{f.q}</summary>
-          <p>{f.a}</p>
-        </details>
-      ))
-    }
+    {faqs.map((f, i) => (
+      <details open={i === 0}>
+        <summary>{f.q}</summary>
+        <p>{f.a}</p>
+      </details>
+    ))}
   </div>
 
   <p>

@@ -66,7 +66,8 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO db_mcp_reade
       In DB MCP, choose <strong>Connections → New connection</strong> and select Redshift.
     </li>
     <li>
-      Enter the cluster endpoint, port, database name and the <code>db_mcp_reader</code> credentials.
+      Enter the cluster endpoint, port, database name and the <code>db_mcp_reader</code>{" "}
+      credentials.
     </li>
     <li>
       Select <strong>Test Connection</strong>. Name the connection after the warehouse, such as{" "}
@@ -86,21 +87,17 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO db_mcp_reade
       Each query has a server-side statement timeout, and results are capped at 100 rows by default
       and 1000 at most.
     </li>
-    <li>
-      Sensitive columns come back masked, and hidden tables are left out of schema results.
-    </li>
+    <li>Sensitive columns come back masked, and hidden tables are left out of schema results.</li>
   </ul>
 
   <h2>Frequently asked questions</h2>
   <div class="faq">
-    {
-      faqs.map((f, i) => (
-        <details open={i === 0}>
-          <summary>{f.q}</summary>
-          <p>{f.a}</p>
-        </details>
-      ))
-    }
+    {faqs.map((f, i) => (
+      <details open={i === 0}>
+        <summary>{f.q}</summary>
+        <p>{f.a}</p>
+      </details>
+    ))}
   </div>
 
   <p>

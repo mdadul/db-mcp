@@ -57,9 +57,9 @@ const faqJsonLd = {
   "limit": 20
 }`}</code></pre>
   <p>
-    Those five keys are the only fields allowed. A query without a <code>collection</code> string
-    is rejected, and so is any unknown field. This makes the agent's query easy to review in the
-    DB MCP query log.
+    Those five keys are the only fields allowed. A query without a <code>collection</code> string is
+    rejected, and so is any unknown field. This makes the agent's query easy to review in the DB MCP
+    query log.
   </p>
 
   <h2>Create a read-only MongoDB user</h2>
@@ -112,14 +112,12 @@ db.createUser({
 
   <h2>Frequently asked questions</h2>
   <div class="faq">
-    {
-      faqs.map((f, i) => (
-        <details open={i === 0}>
-          <summary>{f.q}</summary>
-          <p>{f.a}</p>
-        </details>
-      ))
-    }
+    {faqs.map((f, i) => (
+      <details open={i === 0}>
+        <summary>{f.q}</summary>
+        <p>{f.a}</p>
+      </details>
+    ))}
   </div>
 
   <p>

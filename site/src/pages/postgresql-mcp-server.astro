@@ -40,10 +40,10 @@ const faqJsonLd = {
   </Fragment>
 
   <p>
-    DB MCP is a PostgreSQL MCP server that runs on your computer. Your AI client connects to it
-    over <code>127.0.0.1</code>, and the agent can then list tables, read column types and run
-    read-only queries against PostgreSQL. It works with local PostgreSQL and hosted services such as
-    Supabase, Neon and Amazon RDS.
+    DB MCP is a PostgreSQL MCP server that runs on your computer. Your AI client connects to it over{" "}
+    <code>127.0.0.1</code>, and the agent can then list tables, read column types and run read-only
+    queries against PostgreSQL. It works with local PostgreSQL and hosted services such as Supabase,
+    Neon and Amazon RDS.
   </p>
 
   <h2>What the agent can do</h2>
@@ -55,7 +55,8 @@ const faqJsonLd = {
       <code>get_database_schema</code> lists tables. An optional filter keeps large schemas short.
     </li>
     <li>
-      <code>get_table_schema</code> returns columns, types, indexes, foreign keys and column comments.
+      <code>get_table_schema</code> returns columns, types, indexes, foreign keys and column
+      comments.
     </li>
     <li>
       <code>execute_read_query</code> runs <code>SELECT</code>, <code>EXPLAIN</code>,{" "}
@@ -88,8 +89,8 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO db_mcp_reade
       Open DB MCP and choose <strong>Connections → New connection</strong>. Select PostgreSQL.
     </li>
     <li>
-      Enter the host, port, database name and the <code>db_mcp_reader</code> user and password.
-      Turn on SSL if your server requires it.
+      Enter the host, port, database name and the <code>db_mcp_reader</code> user and password. Turn
+      on SSL if your server requires it.
     </li>
     <li>
       Select <strong>Test Connection</strong>, then set an environment label such as dev or prod.
@@ -101,8 +102,8 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO db_mcp_reade
     </li>
   </ol>
   <p>
-    The steps for each client are in the <a href="/connect-claude-to-database/">guide to connecting
-    Claude and Cursor to a database</a>.
+    The steps for each client are in the{" "}
+    <a href="/connect-claude-to-database/">guide to connecting Claude and Cursor to a database</a>.
   </p>
 
   <h2>A typical question</h2>
@@ -116,14 +117,12 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO db_mcp_reade
 
   <h2>Frequently asked questions</h2>
   <div class="faq">
-    {
-      faqs.map((f, i) => (
-        <details open={i === 0}>
-          <summary>{f.q}</summary>
-          <p>{f.a}</p>
-        </details>
-      ))
-    }
+    {faqs.map((f, i) => (
+      <details open={i === 0}>
+        <summary>{f.q}</summary>
+        <p>{f.a}</p>
+      </details>
+    ))}
   </div>
 
   <p>

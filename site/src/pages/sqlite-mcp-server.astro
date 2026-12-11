@@ -62,8 +62,8 @@ const faqJsonLd = {
     </li>
   </ol>
   <p>
-    The steps for each client are in the <a href="/connect-claude-to-database/">guide to connecting
-    Claude and Cursor to a database</a>.
+    The steps for each client are in the{" "}
+    <a href="/connect-claude-to-database/">guide to connecting Claude and Cursor to a database</a>.
   </p>
 
   <h2>Protect a file you care about</h2>
@@ -97,14 +97,12 @@ const faqJsonLd = {
 
   <h2>Frequently asked questions</h2>
   <div class="faq">
-    {
-      faqs.map((f, i) => (
-        <details open={i === 0}>
-          <summary>{f.q}</summary>
-          <p>{f.a}</p>
-        </details>
-      ))
-    }
+    {faqs.map((f, i) => (
+      <details open={i === 0}>
+        <summary>{f.q}</summary>
+        <p>{f.a}</p>
+      </details>
+    ))}
   </div>
 
   <p>
