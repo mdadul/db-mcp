@@ -161,8 +161,23 @@ MCP server entry written into AI-client configs uses the name `db-mcp` and URL
 ```json
 { "mcpServers": { "db-mcp": { "url": "http://127.0.0.1:4080/mcp" } } }
 ```
-(Claude Desktop only supports stdio in some versions; its snippet uses
-`npx -y mcp-remote http://127.0.0.1:4080/mcp`.)
+(Claude Desktop only supports stdio in some versions; its entry runs
+`mcp-remote` through npx. The installer writes an absolute npx path, found in
+`/opt/homebrew/bin` or `/usr/local/bin`, and sets `env.PATH` to that npx's
+directory plus `/usr/bin:/bin`. A bare `npx` can resolve to an old nvm Node that
+cannot load `mcp-remote`, so it is used only when no known npx exists:
+
+```json
+{
+  "mcpServers": {
+    "db-mcp": {
+      "command": "/opt/homebrew/bin/npx",
+      "args": ["-y", "mcp-remote", "http://127.0.0.1:4080/mcp"],
+      "env": { "PATH": "/opt/homebrew/bin:/usr/bin:/bin" }
+    }
+  }
+}
+```)
 
 OpenCode uses `$XDG_CONFIG_HOME/opencode/opencode.json` when the non-empty
 `XDG_CONFIG_HOME` environment variable is set, otherwise

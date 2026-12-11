@@ -23,6 +23,24 @@ pub struct Env<'a> {
     pub config_dir: &'a Path,
     /// XDG config dir, independent of the platform-specific application config dir.
     pub xdg_config_dir: &'a Path,
+    /// `npx` used to launch `mcp-remote` for Claude Desktop. See `find_npx`.
+    pub npx: &'a Path,
+}
+
+/// Well-known npx locations, checked before falling back to a bare `npx`.
+///
+/// The app inherits whatever PATH the OS gives it, so a bare `npx` can resolve
+/// to an old nvm Node that cannot load `mcp-remote`. An absolute path avoids that.
+const NPX_CANDIDATES: &[&str] = &["/opt/homebrew/bin/npx", "/usr/local/bin/npx"];
+
+/// Returns the first known npx that exists, or a bare `npx` when none does
+/// (for example on Windows).
+pub fn find_npx() -> PathBuf {
+    NPX_CANDIDATES
+        .iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("npx"))
 }
 
 #[derive(Serialize, Debug, Clone)]
@@ -92,7 +110,7 @@ pub fn list_clients(env: &Env<'_>, mcp_url: &str) -> Vec<AiClient> {
             configured: is_configured(&t),
             config_path: Some(display(&t.config_path)),
             auto_install: t.auto_install,
-            snippet: snippet(&t, mcp_url),
+            snippet: snippet(&t, mcp_url, env.npx),
         })
         .collect()
 }
@@ -243,9 +261,23 @@ fn find_target(env: &Env<'_>, id: &str) -> Result<Target, String> {
         .ok_or_else(|| format!("Unknown AI client: {id}"))
 }
 
-fn server_entry(id: &str, url: &str) -> Value {
+/// Claude Desktop runs `mcp-remote` through npx. It uses the absolute npx path
+/// and a PATH that starts with npx's directory, so `node` is the same one that
+/// installed npx. Without this, the app can pick up an old nvm Node.
+fn claude_desktop_entry(npx: &Path, url: &str) -> Value {
+    let mut entry = json!({
+        "command": display(npx),
+        "args": ["-y", "mcp-remote", url],
+    });
+    if let Some(bin_dir) = npx.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        entry["env"] = json!({ "PATH": format!("{}:/usr/bin:/bin", display(bin_dir)) });
+    }
+    entry
+}
+
+fn server_entry(id: &str, url: &str, npx: &Path) -> Value {
     match id {
-        "claude-desktop" => json!({ "command": "npx", "args": ["-y", "mcp-remote", url] }),
+        "claude-desktop" => claude_desktop_entry(npx, url),
         "windsurf" => json!({ "serverUrl": url }),
         "vscode" => json!({ "type": "http", "url": url }),
         "opencode" => json!({ "type": "remote", "url": url, "oauth": false }),
@@ -254,11 +286,11 @@ fn server_entry(id: &str, url: &str) -> Value {
     }
 }
 
-fn snippet(target: &Target, mcp_url: &str) -> String {
+fn snippet(target: &Target, mcp_url: &str, npx: &Path) -> String {
     if !target.auto_install {
         return format!("claude mcp add --transport http {SERVER_NAME} {mcp_url}");
     }
-    let entry = server_entry(target.id, mcp_url);
+    let entry = server_entry(target.id, mcp_url, npx);
     let mut server_map = Map::new();
     server_map.insert(SERVER_NAME.to_owned(), entry);
     let mut nested = Value::Object(server_map);
@@ -422,7 +454,7 @@ fn plan(env: &Env<'_>, id: &str, op: Op<'_>) -> Result<Plan, String> {
     }
     if !target.auto_install {
         let hint = match op {
-            Op::Install(mcp_url) => snippet(&target, mcp_url),
+            Op::Install(mcp_url) => snippet(&target, mcp_url, env.npx),
             Op::Uninstall => format!("claude mcp remove {SERVER_NAME}"),
         };
         return Err(format!(
@@ -437,7 +469,7 @@ fn plan(env: &Env<'_>, id: &str, op: Op<'_>) -> Result<Plan, String> {
     let original = Value::Object(root.clone());
     let updated = match op {
         Op::Install(mcp_url) => {
-            let entry = server_entry(target.id, mcp_url);
+            let entry = server_entry(target.id, mcp_url, env.npx);
             if target.id == "opencode" && existing.is_none() {
                 root.insert(
                     "$schema".to_owned(),
@@ -552,7 +584,10 @@ mod tests {
         home: PathBuf,
         config: PathBuf,
         xdg_config: PathBuf,
+        npx: PathBuf,
     }
+
+    const PINNED_NPX: &str = "/opt/homebrew/bin/npx";
 
     impl Sandbox {
         fn new(tag: &str) -> Self {
@@ -577,6 +612,7 @@ mod tests {
                 home,
                 config,
                 xdg_config,
+                npx: PathBuf::from(PINNED_NPX),
             }
         }
 
@@ -585,6 +621,7 @@ mod tests {
                 home: &self.home,
                 config_dir: &self.config,
                 xdg_config_dir: &self.xdg_config,
+                npx: &self.npx,
             }
         }
 
@@ -745,6 +782,34 @@ mod tests {
     }
 
     #[test]
+    fn claude_desktop_install_pins_npx_and_path() {
+        let sb = Sandbox::new("claude-desktop-pinned");
+        mkdir(sb.config.join("Claude"));
+
+        let result = install(&sb.env(), "claude-desktop", URL).expect("install");
+
+        let root = parse(&fs::read_to_string(&result.config_path).expect("read"));
+        assert_eq!(
+            root["mcpServers"]["db-mcp"],
+            json!({
+                "command": PINNED_NPX,
+                "args": ["-y", "mcp-remote", URL],
+                "env": {"PATH": "/opt/homebrew/bin:/usr/bin:/bin"}
+            })
+        );
+    }
+
+    #[test]
+    fn claude_desktop_bare_npx_fallback_has_no_path_override() {
+        let bare = PathBuf::from("npx");
+
+        assert_eq!(
+            server_entry("claude-desktop", URL, &bare),
+            json!({"command": "npx", "args": ["-y", "mcp-remote", URL]})
+        );
+    }
+
+    #[test]
     fn claude_desktop_path_is_under_config_dir() {
         let sb = Sandbox::new("claude-desktop-path");
         mkdir(sb.config.join("Claude"));
@@ -770,7 +835,11 @@ mod tests {
         );
         assert_eq!(
             parse(&by_id(&clients, "claude-desktop").snippet),
-            json!({"mcpServers": {"db-mcp": {"command": "npx", "args": ["-y", "mcp-remote", URL]}}})
+            json!({"mcpServers": {"db-mcp": {
+                "command": PINNED_NPX,
+                "args": ["-y", "mcp-remote", URL],
+                "env": {"PATH": "/opt/homebrew/bin:/usr/bin:/bin"}
+            }}})
         );
         assert_eq!(
             by_id(&clients, "claude-code").snippet,

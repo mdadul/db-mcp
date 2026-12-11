@@ -98,7 +98,15 @@ export const setupTabs = [
     label: "Claude Desktop",
     file: "claude_desktop_config.json",
     code: JSON.stringify(
-      { mcpServers: { "db-mcp": { command: "npx", args: ["-y", "mcp-remote", MCP_URL] } } },
+      {
+        mcpServers: {
+          "db-mcp": {
+            command: "/opt/homebrew/bin/npx",
+            args: ["-y", "mcp-remote", MCP_URL],
+            env: { PATH: "/opt/homebrew/bin:/usr/bin:/bin" },
+          },
+        },
+      },
       null,
       2,
     ),
