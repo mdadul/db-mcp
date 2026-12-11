@@ -31,10 +31,16 @@ pub struct Env<'a> {
 ///
 /// The app inherits whatever PATH the OS gives it, so a bare `npx` can resolve
 /// to an old nvm Node that cannot load `mcp-remote`. An absolute path avoids that.
+/// Windows has no list: npx there is a `.cmd` shim, so it keeps the bare `npx`.
+#[cfg(target_os = "macos")]
 const NPX_CANDIDATES: &[&str] = &["/opt/homebrew/bin/npx", "/usr/local/bin/npx"];
+#[cfg(target_os = "linux")]
+const NPX_CANDIDATES: &[&str] = &["/usr/local/bin/npx", "/usr/bin/npx"];
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+const NPX_CANDIDATES: &[&str] = &[];
 
 /// Returns the first known npx that exists, or a bare `npx` when none does
-/// (for example on Windows).
+/// (always on Windows).
 pub fn find_npx() -> PathBuf {
     NPX_CANDIDATES
         .iter()
@@ -796,6 +802,16 @@ mod tests {
                 "args": ["-y", "mcp-remote", URL],
                 "env": {"PATH": "/opt/homebrew/bin:/usr/bin:/bin"}
             })
+        );
+    }
+
+    #[test]
+    fn find_npx_returns_an_existing_file_or_bare_fallback() {
+        let npx = find_npx();
+        assert!(
+            npx == Path::new("npx") || npx.is_file(),
+            "unexpected npx: {}",
+            npx.display()
         );
     }
 

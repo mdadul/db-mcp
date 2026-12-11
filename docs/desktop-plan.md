@@ -162,10 +162,12 @@ MCP server entry written into AI-client configs uses the name `db-mcp` and URL
 { "mcpServers": { "db-mcp": { "url": "http://127.0.0.1:4080/mcp" } } }
 ```
 (Claude Desktop only supports stdio in some versions; its entry runs
-`mcp-remote` through npx. The installer writes an absolute npx path, found in
-`/opt/homebrew/bin` or `/usr/local/bin`, and sets `env.PATH` to that npx's
-directory plus `/usr/bin:/bin`. A bare `npx` can resolve to an old nvm Node that
-cannot load `mcp-remote`, so it is used only when no known npx exists:
+`mcp-remote` through npx. The installer writes an absolute npx path and sets
+`env.PATH` to that npx's directory plus `/usr/bin:/bin`. It looks for npx in
+`/opt/homebrew/bin` and `/usr/local/bin` on macOS, and `/usr/local/bin` and
+`/usr/bin` on Linux. On Windows it keeps a bare `npx`, which is the previous
+behavior. A bare `npx` can resolve to an old nvm Node that cannot load
+`mcp-remote`, so it is used only when no known npx exists:
 
 ```json
 {
