@@ -173,4 +173,4 @@ Bug reports and focused pull requests are welcome. For changes that affect datab
 
 ## License
 
-This repository does not currently include a license file. Until one is added, the source is not licensed for reuse, modification, or redistribution.
+DB MCP is licensed under the [Apache License, Version 2.0](LICENSE).

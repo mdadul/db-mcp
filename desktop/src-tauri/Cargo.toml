@@ -4,6 +4,7 @@ version = "0.1.6"
 description = "DB MCP Desktop"
 authors = ["DB MCP"]
 edition = "2021"
+license = "Apache-2.0"
 
 [lib]
 name = "db_mcp_desktop_lib"
