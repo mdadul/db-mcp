@@ -18,6 +18,7 @@ import { executeReadQuery } from "./tools/executeReadQuery.ts";
 import { getDatabaseSchema } from "./tools/getDatabaseSchema.ts";
 import { getTableSchema } from "./tools/getTableSchema.ts";
 import { listDatabases } from "./tools/listDatabases.ts";
+import { toolSuccess, type ToolOutcome } from "./tools/toolOutcome.ts";
 
 // ---------------------------------------------------------------------------
 // Tool registration — called for each new session's McpServer instance
@@ -29,12 +30,6 @@ const SERVER_INSTRUCTIONS =
   "Workflow: list_databases (get database_id) -> get_database_schema (find tables; filter words may be approximate) -> get_table_schema (columns, keys, column comments, enum values) -> execute_read_query. " +
   "Results are privacy-filtered: check the privacy field and the has_more and row_limit fields before concluding a result is complete. " +
   "Query timestamps are whatever the database stores; check the column comment or ask the user for the timezone before comparing dates.";
-
-/** What a tool returns to the client: text, and whether it reports a failure. */
-interface ToolOutcome {
-  text: string;
-  isError: boolean;
-}
 
 const INTERNAL_FAILURE = JSON.stringify({
   error: "The request could not be completed.",
@@ -78,8 +73,6 @@ async function withActivityLog(
   }
 }
 
-const ok = (text: string): ToolOutcome => ({ text, isError: false });
-
 function registerListDatabasesTool(server: McpServer): void {
   server.registerTool(
     "list_databases",
@@ -88,7 +81,10 @@ function registerListDatabasesTool(server: McpServer): void {
         "Start here. List all enabled databases DB MCP can query. Each result includes 'database_id' (use this in other tool calls), 'name', 'type' (postgresql|mysql|sqlite|redshift|mongodb), and 'database_name'.",
       inputSchema: {},
     },
-    () => withActivityLog("list_databases", undefined, {}, async () => ok(await listDatabases())),
+    () =>
+      withActivityLog("list_databases", undefined, {}, async () =>
+        toolSuccess(await listDatabases()),
+      ),
   );
 }
 
@@ -109,8 +105,11 @@ function registerGetDatabaseSchemaTool(server: McpServer): void {
       },
     },
     ({ database_id, filter }) =>
-      withActivityLog("get_database_schema", database_id, { database_id, filter }, async () =>
-        ok(await getDatabaseSchema(database_id, filter)),
+      withActivityLog(
+        "get_database_schema",
+        database_id,
+        { database_id, filter },
+        async () => await getDatabaseSchema(database_id, filter),
       ),
   );
 }
@@ -126,8 +125,11 @@ function registerGetTableSchemaTool(server: McpServer): void {
       },
     },
     ({ database_id, table_name }) =>
-      withActivityLog("get_table_schema", database_id, { database_id, table_name }, async () =>
-        ok(await getTableSchema(database_id, table_name)),
+      withActivityLog(
+        "get_table_schema",
+        database_id,
+        { database_id, table_name },
+        async () => await getTableSchema(database_id, table_name),
       ),
   );
 }

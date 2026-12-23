@@ -166,11 +166,11 @@ test("get_database_schema with no match returns an empty list and closest names"
   assert.match(result.payload.hint as string, /^No table matches "zzzzzzzzzz"|^No tables matching/);
 });
 
-test("an unknown database_id is reported as a normal result, not an MCP error", async () => {
+test("an unknown database_id is reported as an MCP error", async () => {
   const result = await callTool(handleMcpRequest, "get_database_schema", {
     database_id: "does-not-exist",
   });
-  assert.equal(result.isError, undefined);
+  assert.equal(result.isError, true);
   assert.deepEqual(result.payload, {
     error: 'Database "does-not-exist" not found.',
     hint: "Call list_databases to get valid database_id values.",
@@ -225,12 +225,12 @@ test("get_table_schema returns the response keys and protects columns by policy"
   assert.match(result.payload.hint as string, /^Use execute_read_query to query this table\./);
 });
 
-test("get_table_schema for a missing table returns a not-found error result", async () => {
+test("get_table_schema for a missing table returns an MCP error with the not-found message", async () => {
   const result = await callTool(handleMcpRequest, "get_table_schema", {
     database_id: peopleId,
     table_name: "nope",
   });
-  assert.equal(result.isError, undefined);
+  assert.equal(result.isError, true);
   assert.deepEqual(result.payload, {
     error: 'Table "nope" not found in database "People".',
     hint: "Call get_database_schema to list available table names.",
@@ -248,6 +248,8 @@ test("a hidden table looks exactly like a missing one in both schema tools", asy
       database_id: peopleId,
       table_name: "nope",
     });
+    assert.equal(hiddenTable.isError, true);
+    assert.equal(missingTable.isError, true);
     assert.deepEqual(hiddenTable.payload, {
       error: 'Table "users" not found in database "People".',
       hint: "Call get_database_schema to list available table names.",
@@ -266,12 +268,12 @@ test("a hidden table looks exactly like a missing one in both schema tools", asy
   }
 });
 
-test("get_table_schema reports a failed metadata read with a fallback hint, not a thrown error", async () => {
+test("get_table_schema reports a failed metadata read as an MCP error with a fallback hint", async () => {
   const result = await callTool(handleMcpRequest, "get_table_schema", {
     database_id: brokenId,
     table_name: "users",
   });
-  assert.equal(result.isError, undefined);
+  assert.equal(result.isError, true);
   assert.deepEqual(Object.keys(result.payload).sort(), [
     "columns",
     "database",

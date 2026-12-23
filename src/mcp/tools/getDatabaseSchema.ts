@@ -7,6 +7,7 @@ import type { DbExecutor } from "@server/services/dbExecutor.ts";
 
 import { normalizeTableRows, type TableRow } from "./tableRows.ts";
 import { searchTables } from "./tableSearch.ts";
+import { toolFailure, toolSuccess, type ToolOutcome } from "./toolOutcome.ts";
 
 async function listTableRows(conn: EnabledConnection, executor: DbExecutor): Promise<TableRow[]> {
   let tables: TableRow[] = [];
@@ -47,9 +48,9 @@ async function listTableRows(conn: EnabledConnection, executor: DbExecutor): Pro
   return tables;
 }
 
-export async function getDatabaseSchema(databaseId: string, filter?: string): Promise<string> {
+export async function getDatabaseSchema(databaseId: string, filter?: string): Promise<ToolOutcome> {
   const lookup = await findEnabledConnection(databaseId);
-  if (!lookup.ok) return JSON.stringify({ error: lookup.error, hint: lookup.hint });
+  if (!lookup.ok) return toolFailure(JSON.stringify({ error: lookup.error, hint: lookup.hint }));
   const conn = lookup.connection;
 
   const policy = await getGlobalPolicy();
@@ -63,7 +64,9 @@ export async function getDatabaseSchema(databaseId: string, filter?: string): Pr
   } catch (err: unknown) {
     const rawMsg = err instanceof Error ? err.message : String(err);
     const cleanMsg = sanitizeErrorMessage(rawMsg, policy);
-    return JSON.stringify({ error: cleanMsg, database: conn.name, type: conn.type, tables: [] });
+    return toolFailure(
+      JSON.stringify({ error: cleanMsg, database: conn.name, type: conn.type, tables: [] }),
+    );
   }
 
   const normalizedTables = normalizeTableRows(tables);
@@ -77,27 +80,31 @@ export async function getDatabaseSchema(databaseId: string, filter?: string): Pr
 
   if (matches.length === 0) {
     const closest = suggestions.map((t) => t.table_name);
-    return JSON.stringify({
-      database: conn.name,
-      type: conn.type,
-      table_count: 0,
-      tables: [],
-      ...(closest.length > 0 ? { closest_matches: closest } : {}),
-      hint: noMatchHint(conn.name, filter, closest),
-    });
+    return toolSuccess(
+      JSON.stringify({
+        database: conn.name,
+        type: conn.type,
+        table_count: 0,
+        tables: [],
+        ...(closest.length > 0 ? { closest_matches: closest } : {}),
+        hint: noMatchHint(conn.name, filter, closest),
+      }),
+    );
   }
 
   const approximate = matches.some((t) => t.match_score < 1);
-  return JSON.stringify({
-    database: conn.name,
-    type: conn.type,
-    table_count: matches.length,
-    tables: matches,
-    table_names: matches.map((t) => t.table_name),
-    hint: approximate
-      ? "Some tables matched approximately (see match_score). Confirm the name before calling get_table_schema. Use get_table_schema to inspect columns, indexes, and foreign keys."
-      : "Use get_table_schema to inspect columns, indexes, and foreign keys for a specific table.",
-  });
+  return toolSuccess(
+    JSON.stringify({
+      database: conn.name,
+      type: conn.type,
+      table_count: matches.length,
+      tables: matches,
+      table_names: matches.map((t) => t.table_name),
+      hint: approximate
+        ? "Some tables matched approximately (see match_score). Confirm the name before calling get_table_schema. Use get_table_schema to inspect columns, indexes, and foreign keys."
+        : "Use get_table_schema to inspect columns, indexes, and foreign keys for a specific table.",
+    }),
+  );
 }
 
 function noMatchHint(databaseName: string, filter: string | undefined, closest: string[]): string {
