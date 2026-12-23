@@ -9,6 +9,9 @@ import { dailyStatsQuerySchema } from "./schema.ts";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const STATS_WINDOW_DAYS = 30;
 
+/** Queries that did not succeed: failed, timed out, or refused. Every query error count uses this. */
+const failedQueries = sql<number>`coalesce(sum(case when ${queryLogs.status} != 'success' then 1 else 0 end), 0)`;
+
 export const statsRoutes = new Hono()
   .get("/daily", zValidator("query", dailyStatsQuerySchema), async (c) => {
     const { days, source } = c.req.valid("query");
@@ -37,7 +40,7 @@ export const statsRoutes = new Hono()
         .select({
           date: dayExpression(queryLogs.createdAt),
           queries: sql<number>`count(*)`,
-          errors: sql<number>`coalesce(sum(case when ${queryLogs.status} != 'success' then 1 else 0 end), 0)`,
+          errors: failedQueries,
           avgMs: sql<number | null>`cast(round(avg(${queryLogs.executionTimeMs})) as integer)`,
           rows: sql<number>`coalesce(sum(${queryLogs.rowCount}), 0)`,
         })
@@ -48,7 +51,6 @@ export const statsRoutes = new Hono()
         .select({
           date: dayExpression(toolCalls.createdAt),
           toolCalls: sql<number>`count(*)`,
-          errors: sql<number>`coalesce(sum(case when ${toolCalls.status} = 'error' then 1 else 0 end), 0)`,
         })
         .from(toolCalls)
         .where(and(...toolConditions))
@@ -77,7 +79,6 @@ export const statsRoutes = new Hono()
         rows: 0,
       };
       current.toolCalls = row.toolCalls;
-      current.errors += row.errors;
       byDate.set(row.date, current);
     }
 
@@ -112,7 +113,7 @@ export const statsRoutes = new Hono()
         .select({
           total: sql<number>`count(*)`,
           success: sql<number>`coalesce(sum(case when ${queryLogs.status} = 'success' then 1 else 0 end), 0)`,
-          errors: sql<number>`coalesce(sum(case when ${queryLogs.status} = 'error' then 1 else 0 end), 0)`,
+          errors: failedQueries,
           avgMs: sql<number>`cast(round(avg(${queryLogs.executionTimeMs})) as integer)`,
           totalRows: sql<number>`coalesce(sum(${queryLogs.rowCount}), 0)`,
         })
