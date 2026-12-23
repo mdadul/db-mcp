@@ -20,11 +20,14 @@ export * from "./constants.ts";
 // Applies to MCP responses only. The user's own views in the app are not filtered.
 // ---------------------------------------------------------------------------
 
+/** Longest table or column name accepted in a rule or hidden-table entry. */
+const MAX_RULE_NAME_LENGTH = 255;
+
 export const ColumnRuleSchema = z.object({
   /** Table name, optionally schema-qualified. Null applies the rule to the column in every table. */
-  table: z.string().trim().min(1).max(255).nullable().default(null),
+  table: z.string().trim().min(1).max(MAX_RULE_NAME_LENGTH).nullable().default(null),
   /** Column name. For MongoDB and JSON values, a dotted path such as "profile.email". */
-  column: z.string().trim().min(1).max(255),
+  column: z.string().trim().min(1).max(MAX_RULE_NAME_LENGTH),
   action: z.enum(COLUMN_ACTIONS),
 });
 export type ColumnRule = z.infer<typeof ColumnRuleSchema>;
@@ -45,7 +48,10 @@ export type PrivacyLimits = z.infer<typeof PrivacyLimitsSchema>;
 export const PrivacySettingsSchema = z.object({
   categoryActions: z.partialRecord(z.enum(PII_CATEGORIES), z.enum(COLUMN_ACTIONS)).prefault({}),
   columnRules: z.array(ColumnRuleSchema).max(MAX_COLUMN_RULES).prefault([]),
-  hiddenTables: z.array(z.string().trim().min(1).max(255)).max(MAX_HIDDEN_TABLES).prefault([]),
+  hiddenTables: z
+    .array(z.string().trim().min(1).max(MAX_RULE_NAME_LENGTH))
+    .max(MAX_HIDDEN_TABLES)
+    .prefault([]),
   restrictMaskedColumns: z.boolean().default(true),
   limits: PrivacyLimitsSchema.prefault({}),
 });
@@ -102,13 +108,12 @@ export function actionRank(action: ColumnAction): number {
   return COLUMN_ACTIONS.indexOf(action);
 }
 
-export function mostRestrictive(actions: Iterable<ColumnAction>): ColumnAction {
-  let result: ColumnAction = "allow";
-  for (const action of actions) if (actionRank(action) > actionRank(result)) result = action;
-  return result;
+/** True when any category needs detection; Full mode without overrides skips scanning entirely. */
+/** True for the actions that hide a value's content: mask and hash. */
+export function isMaskingAction(action: string | undefined): boolean {
+  return action === "mask" || action === "hash";
 }
 
-/** True when any category needs detection; Full mode without overrides skips scanning entirely. */
 export function scansValues(policy: PrivacyPolicy): boolean {
   return PII_CATEGORIES.some((category) => categoryAction(policy, category) !== "allow");
 }

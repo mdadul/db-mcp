@@ -43,13 +43,13 @@ export interface PrivacyReport {
 }
 
 /** What the analyzer learned about the query; the empty value is used when nothing is known. */
-export interface QueryContext {
+export interface AnalysisHints {
   positional: ColumnDecision[] | null;
   derived: Map<string, ColumnDecision>;
   tables: string[];
 }
 
-export const EMPTY_QUERY_CONTEXT: QueryContext = {
+export const EMPTY_ANALYSIS_HINTS: AnalysisHints = {
   positional: null,
   derived: new Map(),
   tables: [],
@@ -167,7 +167,7 @@ function decideOutputColumn(
   policy: PrivacyPolicy,
   name: string,
   fields: ResultField[],
-  context: QueryContext,
+  context: AnalysisHints,
 ): { decision: ColumnDecision; tables: string[]; hidden: boolean } {
   const candidates: ColumnDecision[] = [];
   let hidden = false;
@@ -214,7 +214,7 @@ export function sanitizeResult(
   policy: PrivacyPolicy,
   rows: Record<string, unknown>[],
   fields: ResultField[],
-  context: QueryContext = EMPTY_QUERY_CONTEXT,
+  context: AnalysisHints = EMPTY_ANALYSIS_HINTS,
 ): SanitizedResult {
   const sanitizer = new Sanitizer(policy);
   const names = outputNames(rows, fields);

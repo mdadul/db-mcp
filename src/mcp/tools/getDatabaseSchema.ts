@@ -1,11 +1,51 @@
 import { sanitizeErrorMessage } from "@server/privacy/engine.ts";
 import { isHiddenTable } from "@server/privacy/rules.ts";
 import { getGlobalPolicy } from "@server/privacy/store.ts";
-import { findEnabledConnection } from "@server/services/connections.ts";
+import { findEnabledConnection, type EnabledConnection } from "@server/services/connections.ts";
 import { getExecutor } from "@server/services/connPool.ts";
+import type { DbExecutor } from "@server/services/dbExecutor.ts";
 
 import { normalizeTableRows, type TableRow } from "./tableRows.ts";
 import { searchTables } from "./tableSearch.ts";
+
+async function listTableRows(conn: EnabledConnection, executor: DbExecutor): Promise<TableRow[]> {
+  let tables: TableRow[] = [];
+  switch (conn.type) {
+    case "sqlite":
+      tables = await executor.query<TableRow>(
+        `SELECT name AS table_name, type AS table_type FROM sqlite_master WHERE type='table' ORDER BY name`,
+      );
+      break;
+    case "redshift":
+      tables = await executor.query<TableRow>(
+        `SELECT schema || '.' || "table" AS table_name, 'BASE TABLE' AS table_type
+         FROM SVV_TABLE_INFO
+         ORDER BY schema, "table"`,
+      );
+      break;
+    case "mysql":
+      tables = await executor.query<TableRow>(
+        `SELECT table_name, table_type 
+         FROM information_schema.tables 
+         WHERE table_schema = ? 
+         ORDER BY table_name`,
+        [conn.databaseName],
+      );
+      break;
+    case "mongodb":
+      tables = await executor.query<TableRow>(JSON.stringify({ op: "listCollections" }));
+      break;
+    case "postgresql":
+    default:
+      tables = await executor.query<TableRow>(
+        `SELECT table_name, table_type
+         FROM information_schema.tables
+         WHERE table_schema = 'public'
+         ORDER BY table_name`,
+      );
+  }
+  return tables;
+}
 
 export async function getDatabaseSchema(databaseId: string, filter?: string): Promise<string> {
   const lookup = await findEnabledConnection(databaseId);
@@ -19,40 +59,7 @@ export async function getDatabaseSchema(databaseId: string, filter?: string): Pr
   let tables: TableRow[] = [];
 
   try {
-    switch (conn.type) {
-      case "sqlite":
-        tables = await executor.query<TableRow>(
-          `SELECT name AS table_name, type AS table_type FROM sqlite_master WHERE type='table' ORDER BY name`,
-        );
-        break;
-      case "redshift":
-        tables = await executor.query<TableRow>(
-          `SELECT schema || '.' || "table" AS table_name, 'BASE TABLE' AS table_type
-           FROM SVV_TABLE_INFO
-           ORDER BY schema, "table"`,
-        );
-        break;
-      case "mysql":
-        tables = await executor.query<TableRow>(
-          `SELECT table_name, table_type 
-           FROM information_schema.tables 
-           WHERE table_schema = ? 
-           ORDER BY table_name`,
-          [conn.databaseName],
-        );
-        break;
-      case "mongodb":
-        tables = await executor.query<TableRow>(JSON.stringify({ op: "listCollections" }));
-        break;
-      case "postgresql":
-      default:
-        tables = await executor.query<TableRow>(
-          `SELECT table_name, table_type
-           FROM information_schema.tables
-           WHERE table_schema = 'public'
-           ORDER BY table_name`,
-        );
-    }
+    tables = await listTableRows(conn, executor);
   } catch (err: unknown) {
     const rawMsg = err instanceof Error ? err.message : String(err);
     const cleanMsg = sanitizeErrorMessage(rawMsg, policy);

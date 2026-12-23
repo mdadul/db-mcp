@@ -1,10 +1,18 @@
-import type { DbEngineType } from "@server/api/routes/databases/types.ts";
+import type { DbEngineType } from "@server/domain/dbEngine.ts";
 import mysqlParser from "node-sql-parser/build/mysql.js";
 import postgresParser from "node-sql-parser/build/postgresql.js";
 import redshiftParser from "node-sql-parser/build/redshift.js";
 import sqliteParser from "node-sql-parser/build/sqlite.js";
 
-import { categoryAction, PII_CATEGORIES, scansValues, type PrivacyPolicy } from "./policy.ts";
+import { analyzeMongoQuery } from "./mongoAnalysis.ts";
+import {
+  categoryAction,
+  isMaskingAction,
+  PII_CATEGORIES,
+  scansValues,
+  type PrivacyPolicy,
+} from "./policy.ts";
+import { EMPTY_ANALYSIS, hiddenTableFailure, type QueryAnalysis } from "./queryAnalysis.ts";
 import {
   ALLOW,
   decideColumn,
@@ -53,35 +61,11 @@ function parserFor(engine: Exclude<DbEngineType, "mongodb">): {
   return { parser, database: dialect.database };
 }
 
-export type QueryAnalysis =
-  | {
-      ok: true;
-      /** False when the dialect parser could not read the query (allowed outside Strict). */
-      parsed: boolean;
-      /** Decision per output position of the top-level SELECT; null when `*` makes positions unknown. */
-      positional: ColumnDecision[] | null;
-      /** Output names (aliases or column names) computed from sensitive columns anywhere in the query. */
-      derived: Map<string, ColumnDecision>;
-      /** Base tables referenced anywhere in the query. */
-      tables: string[];
-    }
-  | { ok: false; error: string; hint: string };
-
-const EMPTY_ANALYSIS: QueryAnalysis = {
-  ok: true,
-  parsed: false,
-  positional: null,
-  derived: new Map(),
-  tables: [],
-};
-
 /** EXPLAIN [ANALYZE] [VERBOSE] [(options)] wraps a query that still reads (and with ANALYZE runs) it. */
 const EXPLAIN_PREFIX =
   /^\s*EXPLAIN\b(?:\s*\([^)]*\))?(?:\s+(?:ANALYZE|ANALYSE|VERBOSE|EXTENDED|PARTITIONS|QUERY\s+PLAN|FORMAT\s*=\s*\w+))*\s+/i;
 const METADATA_STATEMENT = /^\s*(?:SHOW|DESCRIBE|DESC)\b/i;
 const SHOW_TABLES_STATEMENT = /^\s*SHOW\s+(?:FULL\s+)?TABLES\b/i;
-const HIDDEN_TABLE_ERROR = "The query references a table that is not available to AI clients.";
-const HIDDEN_TABLE_HINT = "Use get_database_schema to list the tables you can query.";
 
 type AstNode = Record<string, unknown>;
 
@@ -152,10 +136,6 @@ function functionName(node: AstNode): string | null {
     if (isNode(last) && typeof last.value === "string") return last.value.toLowerCase();
   }
   return null;
-}
-
-function isMaskedAction(action: string | undefined): boolean {
-  return action === "mask" || action === "hash";
 }
 
 function isNode(value: unknown): value is AstNode {
@@ -272,7 +252,7 @@ class Analyzer {
     }
     if (
       this.policy.restrictMaskedColumns &&
-      (decision.action === "mask" || decision.action === "hash") &&
+      isMaskingAction(decision.action) &&
       this.maskedColumnContext === "restricted"
     ) {
       this.restricted.push(qualifier ? `${qualifier}.${column}` : column);
@@ -314,10 +294,7 @@ class Analyzer {
         this.derived.get(name.toLowerCase()) ?? ALLOW,
       ]);
       if (decision.action === "block") this.blocked.push(name);
-      if (
-        this.policy.restrictMaskedColumns &&
-        (decision.action === "mask" || decision.action === "hash")
-      ) {
+      if (this.policy.restrictMaskedColumns && isMaskingAction(decision.action)) {
         this.restricted.push(name);
       }
     }
@@ -449,7 +426,7 @@ class Analyzer {
       if (index === null) continue;
       const action = decisions[index]?.action;
       if (action === "block") this.blocked.push(outputName(index));
-      else if (this.policy.restrictMaskedColumns && isMaskedAction(action))
+      else if (this.policy.restrictMaskedColumns && isMaskingAction(action))
         this.restricted.push(outputName(index));
     }
     const groupColumns =
@@ -498,7 +475,9 @@ class Analyzer {
       } else {
         const width = Math.max(...branches.map((branch) => branch.decisions.length));
         for (let index = 0; index < width; index += 1) {
-          const masked = branches.some((branch) => isMaskedAction(branch.decisions[index]?.action));
+          const masked = branches.some((branch) =>
+            isMaskingAction(branch.decisions[index]?.action),
+          );
           if (masked) {
             const name = branches.map((branch) => branch.names[index]).find(Boolean);
             this.restricted.push(name ?? `output column ${index + 1}`);
@@ -544,10 +523,6 @@ function strictParseFailure(): QueryAnalysis {
     error: "Strict privacy mode could not analyze this query, so it was not run.",
     hint: "The SQL parser could not read this statement. Simplify the syntax; for example, replace GROUPING SETS with a UNION ALL of separate GROUP BY queries. CTEs, joins, subqueries, window functions and ROLLUP are supported. The privacy mode is global, not per connection: to run this exact SQL, ask the user to change the mode to Balanced in DB MCP Settings.",
   };
-}
-
-function hiddenTableFailure(): QueryAnalysis {
-  return { ok: false, error: HIDDEN_TABLE_ERROR, hint: HIDDEN_TABLE_HINT };
 }
 
 function metadataReferencesHiddenTable(query: string, hiddenTables: readonly string[]): boolean {
@@ -608,16 +583,14 @@ export function analyzeSqlQuery(
     // oxlint-disable-next-line eslint/no-underscore-dangle -- node-sql-parser links set operation branches through `_next`
     node = isNode(node._next) ? node._next : null;
   }
-  const analyzer = new Analyzer(
-    policy,
-    strict && (engine === "postgresql" || engine === "redshift"),
-  );
+  const detectWholeRow = strict && (engine === "postgresql" || engine === "redshift");
+  const analyzer = new Analyzer(policy, detectWholeRow);
   for (const node of outputSelects) analyzer.outputSelects.add(node);
   // Two passes: the first learns CTE and subquery aliases computed from sensitive columns, the
   // second applies them to references that appear before the alias is defined.
   analyzer.visit(root);
   const firstPassDerived = new Map(analyzer.derived);
-  const second = new Analyzer(policy, strict && (engine === "postgresql" || engine === "redshift"));
+  const second = new Analyzer(policy, detectWholeRow);
   for (const node of outputSelects) second.outputSelects.add(node);
   for (const [name, decision] of firstPassDerived) second.derived.set(name, decision);
 
@@ -675,78 +648,6 @@ export function analyzeSqlQuery(
   };
 }
 
-// ---------------------------------------------------------------------------
-// MongoDB: field paths referenced by filter and sort.
-// ---------------------------------------------------------------------------
-
-function collectMongoPaths(value: unknown, prefix: string | null, paths: Set<string>): void {
-  if (Array.isArray(value)) {
-    for (const item of value) collectMongoPaths(item, prefix, paths);
-    return;
-  }
-  if (typeof value === "string" && value.startsWith("$") && !value.startsWith("$$")) {
-    // Aggregation-style field reference inside $expr: "$profile.email"
-    paths.add(value.slice(1));
-    return;
-  }
-  if (!isNode(value)) return;
-  for (const [key, child] of Object.entries(value)) {
-    if (key.startsWith("$")) {
-      collectMongoPaths(child, prefix, paths);
-    } else {
-      const path = prefix ? `${prefix}.${key}` : key;
-      paths.add(path);
-      collectMongoPaths(child, path, paths);
-    }
-  }
-}
-
-/** Rejects MongoDB filters and sorts that test or order by blocked fields. */
-export function analyzeMongoQuery(query: string, policy: PrivacyPolicy): QueryAnalysis {
-  let dsl: AstNode;
-  try {
-    const parsed = JSON.parse(query) as unknown;
-    if (!isNode(parsed)) return EMPTY_ANALYSIS;
-    dsl = parsed;
-  } catch {
-    return EMPTY_ANALYSIS;
-  }
-  const collection = typeof dsl.collection === "string" ? dsl.collection : "";
-  if (policy.hiddenTables.some((table) => tableMatches(table, collection)))
-    return hiddenTableFailure();
-  const paths = new Set<string>();
-  collectMongoPaths(dsl.filter, null, paths);
-  collectMongoPaths(dsl.sort, null, paths);
-  const decisionsForPath = (path: string) => {
-    const direct = decideColumn(policy, [collection], path);
-    if (direct.reason === "rule" && direct.action === "allow") return direct;
-    const decisions = [direct];
-    // A dotted path is also checked by its last key, so profile.password is caught.
-    const lastKey = path.slice(path.lastIndexOf(".") + 1);
-    if (lastKey !== path) decisions.push(decideColumn(policy, [collection], lastKey));
-    return strongest(decisions);
-  };
-  const blocked = [...paths].filter((path) => decisionsForPath(path).action === "block");
-  if (blocked.length > 0) {
-    return {
-      ok: false,
-      error: `The query filters or sorts on blocked field(s) ${blocked.map((p) => `"${p}"`).join(", ")}. The global privacy policy does not let AI clients use them.`,
-      hint: "Remove these fields from filter and sort. If access is needed, ask the user to change the field rule in DB MCP.",
-    };
-  }
-  const restricted = policy.restrictMaskedColumns
-    ? [...paths].filter((path) => ["mask", "hash"].includes(decisionsForPath(path).action))
-    : [];
-  if (restricted.length > 0) {
-    return {
-      ok: false,
-      error: `The query filters or sorts on masked or hashed field(s) ${restricted.map((path) => `"${path}"`).join(", ")}. AI clients may read masked or hashed fields, but may not filter or sort on them.`,
-      hint: 'Remove these fields from filter and sort, or turn off "Restrict masked columns" in DB MCP if needed.',
-    };
-  }
-  return EMPTY_ANALYSIS;
-}
-
 export function analyzeQuery(
   query: string,
   engine: DbEngineType,
@@ -759,9 +660,9 @@ export function analyzeQuery(
     policy.restrictMaskedColumns &&
     (PII_CATEGORIES.some((category) => {
       const action = categoryAction(policy, category);
-      return action === "mask" || action === "hash";
+      return isMaskingAction(action);
     }) ||
-      policy.columnRules.some((rule) => rule.action === "mask" || rule.action === "hash"));
+      policy.columnRules.some((rule) => isMaskingAction(rule.action)));
   if (engine === "mongodb")
     return anyBlock || anyMasked || policy.hiddenTables.length > 0
       ? analyzeMongoQuery(query, policy)

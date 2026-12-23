@@ -37,7 +37,7 @@ test("activity endpoint returns redacted tool arguments with safe error hints", 
   await runMigrations();
   const { app } = await import("@server/app.ts");
   const { closeDb, db } = await import("@server/db/client.ts");
-  const { sanitizeToolArgs } = await import("@server/db/logToolCall.ts");
+  const { sanitizeToolArgs } = await import("@server/services/activitySanitizer.ts");
   const { databaseConnections, queryLogs, toolCalls } = await import("@server/db/schema.ts");
   t.after(async () => {
     closeDb();

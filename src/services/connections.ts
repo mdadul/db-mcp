@@ -1,6 +1,6 @@
-import { isDbEngineType, type DbEngineType } from "@server/api/routes/databases/types.ts";
 import { db } from "@server/db/client.ts";
 import { databaseConnections, type DatabaseConnectionRow } from "@server/db/schema.ts";
+import { isDbEngineType, type DbEngineType } from "@server/domain/dbEngine.ts";
 import { eq } from "drizzle-orm";
 
 /** A connection whose engine has been checked against the supported list. */

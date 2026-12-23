@@ -1,9 +1,9 @@
 import { zValidator } from "@hono/zod-validator";
 import { db } from "@server/db/client.ts";
-import { sanitizeToolArgs } from "@server/db/logToolCall.ts";
 import { databaseConnections, queryLogs, toolCalls } from "@server/db/schema.ts";
 import { describeMcpClient } from "@server/mcp/clientCatalog.ts";
 import { PII_CATEGORIES, type PrivacyAuditSummary } from "@server/privacy/constants.ts";
+import { sanitizeToolArgs } from "@server/services/activitySanitizer.ts";
 import { and, count, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 
@@ -11,7 +11,7 @@ import { toCsv } from "./csv.ts";
 import { activityExportSchema, activityQuerySchema, type ActivityFilters } from "./schema.ts";
 
 /** Largest export. Larger histories are truncated and flagged in the response. */
-export const ACTIVITY_EXPORT_LIMIT = 10_000;
+const ACTIVITY_EXPORT_LIMIT = 10_000;
 const EXPORT_COLUMNS = [
   "createdAt",
   "source",

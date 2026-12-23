@@ -1,16 +1,9 @@
+import { DB_ENGINE_TYPES, type DbEngineType } from "@server/domain/dbEngine.ts";
 import { z } from "zod";
 
-// ---------------------------------------------------------------------------
-// Engine type — single source of truth, shared by server and client
-// ---------------------------------------------------------------------------
-
-export const DB_ENGINE_TYPES = ["postgresql", "mysql", "sqlite", "redshift", "mongodb"] as const;
-export type DbEngineType = (typeof DB_ENGINE_TYPES)[number];
-
-/** Narrows a value read from storage to a supported engine. */
-export function isDbEngineType(value: string): value is DbEngineType {
-  return (DB_ENGINE_TYPES as readonly string[]).includes(value);
-}
+// The engine type lives in the domain module. It is re-exported here because the web client
+// imports it from this path.
+export { DB_ENGINE_TYPES, isDbEngineType, type DbEngineType } from "@server/domain/dbEngine.ts";
 
 // ---------------------------------------------------------------------------
 // Input schemas
@@ -200,7 +193,6 @@ export const TestConnectionSchema = z
   });
 export const DuplicateDatabaseSchema = z.object({ name: z.string().min(1).max(255).optional() });
 
-export type ExecuteQueryInput = z.infer<typeof ExecuteQuerySchema>;
 export type BrowseRowsInput = z.infer<typeof BrowseRowsQuerySchema>;
 export type TestConnectionInput = z.infer<typeof TestConnectionSchema>;
 

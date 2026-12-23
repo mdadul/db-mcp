@@ -3,12 +3,13 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { logToolCall } from "@server/db/logToolCall.ts";
 import { LIMIT_BOUNDS } from "@server/privacy/constants.ts";
-import { MAX_ROWS } from "@server/query/safety.ts";
+import { DEFAULT_ROW_LIMIT } from "@server/query/safety.ts";
 import { z } from "zod";
 
 import {
   clientFromInitialize,
   clientFromUserAgent,
+  currentMcpClient,
   decodeSessionId,
   encodeSessionId,
   runWithMcpClient,
@@ -53,13 +54,25 @@ async function withActivityLog(
 ): Promise<CallToolResult> {
   try {
     const outcome = await run();
-    logToolCall(tool, outcome.isError ? "error" : "success", databaseId, args);
+    logToolCall({
+      tool,
+      status: outcome.isError ? "error" : "success",
+      databaseConnectionId: databaseId,
+      args,
+      client: currentMcpClient(),
+    });
     return {
       ...(outcome.isError ? { isError: true } : {}),
       content: [{ type: "text", text: outcome.text }],
     };
   } catch (err) {
-    logToolCall(tool, "error", databaseId, args);
+    logToolCall({
+      tool,
+      status: "error",
+      databaseConnectionId: databaseId,
+      args,
+      client: currentMcpClient(),
+    });
     console.error(`[MCP] ${tool} failed`, err instanceof Error ? err.name : "unknown");
     return { isError: true, content: [{ type: "text", text: INTERNAL_FAILURE }] };
   }
@@ -67,7 +80,7 @@ async function withActivityLog(
 
 const ok = (text: string): ToolOutcome => ({ text, isError: false });
 
-function registerTools(server: McpServer) {
+function registerListDatabasesTool(server: McpServer): void {
   server.registerTool(
     "list_databases",
     {
@@ -77,7 +90,9 @@ function registerTools(server: McpServer) {
     },
     () => withActivityLog("list_databases", undefined, {}, async () => ok(await listDatabases())),
   );
+}
 
+function registerGetDatabaseSchemaTool(server: McpServer): void {
   server.registerTool(
     "get_database_schema",
     {
@@ -98,7 +113,9 @@ function registerTools(server: McpServer) {
         ok(await getDatabaseSchema(database_id, filter)),
       ),
   );
+}
 
+function registerGetTableSchemaTool(server: McpServer): void {
   server.registerTool(
     "get_table_schema",
     {
@@ -113,7 +130,9 @@ function registerTools(server: McpServer) {
         ok(await getTableSchema(database_id, table_name)),
       ),
   );
+}
 
+function registerExecuteReadQueryTool(server: McpServer): void {
   server.registerTool(
     "execute_read_query",
     {
@@ -128,7 +147,7 @@ function registerTools(server: McpServer) {
           .min(1)
           .max(LIMIT_BOUNDS.maxRows.max)
           .optional()
-          .describe(`Maximum rows to return (default: ${MAX_ROWS}).`),
+          .describe(`Maximum rows to return (default: ${DEFAULT_ROW_LIMIT}).`),
         timeout_ms: z
           .number()
           .int()
@@ -161,6 +180,13 @@ function registerTools(server: McpServer) {
         },
       ),
   );
+}
+
+function registerTools(server: McpServer) {
+  registerListDatabasesTool(server);
+  registerGetDatabaseSchemaTool(server);
+  registerGetTableSchemaTool(server);
+  registerExecuteReadQueryTool(server);
 }
 
 // ---------------------------------------------------------------------------

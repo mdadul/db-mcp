@@ -1,13 +1,13 @@
-import type { DbEngineType } from "@server/api/routes/databases/types.ts";
 import { db } from "@server/db/client.ts";
-import { sanitizeQuery, sanitizeToolArgs } from "@server/db/logToolCall.ts";
 import { queryLogs, type QueryLogStatus } from "@server/db/schema.ts";
+import type { DbEngineType } from "@server/domain/dbEngine.ts";
 import type { PrivacyPolicy } from "@server/privacy/policy.ts";
+import { sanitizeQuery, sanitizeToolArgs } from "@server/services/activitySanitizer.ts";
 
 import type { EnabledConnection } from "./connections.ts";
 
 /** Everything a single query run needs besides its SQL text. */
-export interface QueryContext {
+export interface QueryRunContext {
   connection: EnabledConnection;
   engine: DbEngineType;
   policy: PrivacyPolicy;
@@ -29,7 +29,7 @@ export interface AuditEntry {
  * Records one attempt in the audit log. A failed write must never change the query's result, so
  * the error is reported to the console and otherwise ignored.
  */
-export async function writeAuditLog(ctx: QueryContext, entry: AuditEntry): Promise<void> {
+export async function writeAuditLog(ctx: QueryRunContext, entry: AuditEntry): Promise<void> {
   const storedQuery =
     ctx.engine === "mongodb" ? (sanitizeToolArgs(entry.query) ?? "") : sanitizeQuery(entry.query);
   await db

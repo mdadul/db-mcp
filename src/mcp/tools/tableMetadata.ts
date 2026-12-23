@@ -1,8 +1,11 @@
-import type { DbEngineType } from "@server/api/routes/databases/types.ts";
+import type { DbEngineType } from "@server/domain/dbEngine.ts";
 import type { DbExecutor } from "@server/services/dbExecutor.ts";
 
 import { parseRedshiftDistKey, splitQualifiedTableName } from "./redshiftMeta.ts";
 import { parseMysqlEnumValues, quoteSqliteIdentifier } from "./schemaNotes.ts";
+
+/** Documents read to infer a MongoDB collection's fields. */
+const MONGO_SAMPLE_SIZE = 50;
 
 // ---------------------------------------------------------------------------
 // Table metadata for AI clients. Each engine has one reader that returns the same shape, so the
@@ -223,7 +226,7 @@ async function readMysqlMetadata(
 /** Infers field names and types from a sample of documents, since MongoDB has no fixed schema. */
 async function readMongoMetadata(executor: DbExecutor, tableName: string): Promise<TableMetadata> {
   const sample = await executor.query<Record<string, unknown>>(
-    JSON.stringify({ op: "sample", collection: tableName, limit: 50 }),
+    JSON.stringify({ op: "sample", collection: tableName, limit: MONGO_SAMPLE_SIZE }),
   );
   const fieldTypes = new Map<string, Set<string>>();
   for (const doc of sample) {

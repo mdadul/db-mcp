@@ -1,11 +1,12 @@
 import { zValidator } from "@hono/zod-validator";
 import { validationHook } from "@server/api/validation.ts";
 import { PrivacySettingsSchema, PRIVACY_MODES } from "@server/privacy/policy.ts";
-import { runProtectedQuery } from "@server/privacy/protectedQuery.ts";
 import { Hono } from "hono";
 import { z } from "zod";
 
 import * as service from "./service.ts";
+
+const HTTP_CREATED = 201;
 import {
   CreateDatabaseSchema,
   UpdateDatabaseSchema,
@@ -29,7 +30,7 @@ export const databaseRoutes = new Hono()
 
   // Create a database
   .post("/", zValidator("json", CreateDatabaseSchema, validationHook), async (c) =>
-    c.json(await service.createDatabase(c.req.valid("json")), 201),
+    c.json(await service.createDatabase(c.req.valid("json")), HTTP_CREATED),
   )
 
   // Get one database
@@ -56,7 +57,7 @@ export const databaseRoutes = new Hono()
 
   // Duplicate and export a safe connection URL
   .post("/:id/duplicate", zValidator("json", DuplicateDatabaseSchema, validationHook), async (c) =>
-    c.json(await service.duplicateDatabase(c.req.param("id"), c.req.valid("json")), 201),
+    c.json(await service.duplicateDatabase(c.req.param("id"), c.req.valid("json")), HTTP_CREATED),
   )
   .get("/:id/connection-string", async (c) =>
     c.json(await service.getConnectionString(c.req.param("id"))),
@@ -112,10 +113,7 @@ export const databaseRoutes = new Hono()
     zValidator("json", PrivacyPreviewSchema, validationHook),
     async (c) => {
       const { query, limit, policy } = c.req.valid("json");
-      const result = await runProtectedQuery(c.req.param("id"), query, limit, {
-        source: "app",
-        policy,
-      });
+      const result = await service.previewProtectedQuery(c.req.param("id"), query, limit, policy);
       return c.json({
         payload: result.payload,
         isError: result.isError,

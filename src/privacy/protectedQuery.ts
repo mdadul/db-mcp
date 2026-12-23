@@ -1,12 +1,18 @@
-import type { DbEngineType } from "@server/api/routes/databases/types.ts";
+import type { DbEngineType } from "@server/domain/dbEngine.ts";
 import { currentMcpClient } from "@server/mcp/clientIdentity.ts";
 import { driverErrorHint, lintQuery } from "@server/query/dialectLint.ts";
 import { toJsonSafe } from "@server/query/jsonSafe.ts";
-import { assertReadOnly, capRowCount, MAX_ROWS, totalCountQuery } from "@server/query/safety.ts";
+import {
+  assertReadOnly,
+  capRowCount,
+  DEFAULT_ROW_LIMIT,
+  ROW_RETURNING_STATEMENT,
+  totalCountQuery,
+} from "@server/query/safety.ts";
 import { findEnabledConnection, type EnabledConnection } from "@server/services/connections.ts";
 import { getExecutor } from "@server/services/connPool.ts";
 import type { DetailedResult } from "@server/services/dbExecutor.ts";
-import { writeAuditLog, type QueryContext } from "@server/services/queryAudit.ts";
+import { writeAuditLog, type QueryRunContext } from "@server/services/queryAudit.ts";
 
 import { clampTimeoutMs } from "./constants.ts";
 import {
@@ -17,17 +23,13 @@ import {
   type PrivacyReport,
 } from "./engine.ts";
 import type { PrivacyMode, PrivacyPolicy } from "./policy.ts";
+import type { QueryAnalysis } from "./queryAnalysis.ts";
 import { errorHint, isTimeoutMessage, successHint, timeoutHint, totalHint } from "./queryHints.ts";
 import type { PrivacyPayloadSummary, QueryErrorPayload, QueryPayload } from "./queryPayload.ts";
-import { analyzeQuery, type QueryAnalysis } from "./sqlAnalysis.ts";
+import { analyzeQuery } from "./sqlAnalysis.ts";
 import { getGlobalPolicy } from "./store.ts";
 
-export type {
-  PrivacyPayloadSummary,
-  QueryErrorPayload,
-  QueryPayload,
-  QuerySuccessPayload,
-} from "./queryPayload.ts";
+export type { QueryPayload } from "./queryPayload.ts";
 
 // ---------------------------------------------------------------------------
 // The single path by which query results reach an AI client. The MCP tool returns
@@ -87,7 +89,7 @@ function applyRowCap(query: string, cap: number, engine: DbEngineType): string {
     }
     return JSON.stringify(dsl);
   }
-  if (!/^\s*(SELECT|WITH)\b/i.test(query)) return query;
+  if (!ROW_RETURNING_STATEMENT.test(query)) return query;
   return capRowCount(query, cap, engine);
 }
 
@@ -158,7 +160,7 @@ function errorMessage(err: unknown): string {
 
 /** Records a request that was refused before it reached the database, and returns the refusal. */
 async function reject(
-  ctx: QueryContext,
+  ctx: QueryRunContext,
   query: string,
   message: string,
   hint: string,
@@ -207,7 +209,7 @@ async function executeWithGuard(
 
 /** Turns a failed execution into an error result, with timeout details when it timed out. */
 async function reportExecutionFailure(
-  ctx: QueryContext,
+  ctx: QueryRunContext,
   sql: string,
   err: unknown,
   timeoutMs: number,
@@ -251,7 +253,7 @@ interface SuccessInput {
 
 /** Applies the privacy policy and size cap to the rows, records the run, and builds the payload. */
 async function buildSuccessResult(
-  ctx: QueryContext,
+  ctx: QueryRunContext,
   input: SuccessInput,
 ): Promise<ProtectedQueryResult> {
   const { policy } = ctx;
@@ -330,7 +332,7 @@ export async function runProtectedQuery(
   const policy = options.policy ?? (await getGlobalPolicy());
   // Only AI client queries are attributed; the app's preview runs outside an MCP request.
   const client = options.source === "mcp" ? currentMcpClient() : null;
-  const ctx: QueryContext = {
+  const ctx: QueryRunContext = {
     connection,
     engine,
     policy,
@@ -350,7 +352,7 @@ export async function runProtectedQuery(
   const lint = lintQuery(query, engine);
   if (lint) return reject(ctx, query, lint.error, lint.hint, false);
 
-  const effectiveLimit = Math.min(limit ?? MAX_ROWS, policy.limits.maxRows);
+  const effectiveLimit = Math.min(limit ?? DEFAULT_ROW_LIMIT, policy.limits.maxRows);
   let sql: string;
   try {
     sql = applyRowCap(query, effectiveLimit + 1, engine);

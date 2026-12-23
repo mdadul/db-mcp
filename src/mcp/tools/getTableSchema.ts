@@ -1,4 +1,4 @@
-import type { DbEngineType } from "@server/api/routes/databases/types.ts";
+import type { DbEngineType } from "@server/domain/dbEngine.ts";
 import { sanitizeErrorMessage, scanText } from "@server/privacy/engine.ts";
 import type { PrivacyPolicy } from "@server/privacy/policy.ts";
 import { decideColumn, isHiddenTable } from "@server/privacy/rules.ts";
@@ -13,8 +13,20 @@ import { readMetadata, type TableMetadata } from "./tableMetadata.ts";
 // Response
 // ---------------------------------------------------------------------------
 
+const EMPTY_COLLECTION_HINT =
+  "This collection is empty (or the field sample was too small to infer any columns). Confirm the collection name via get_database_schema.";
+
+const LIST_TABLES_HINT = "Call get_database_schema to list available table names.";
+
 function errorJson(error: string, hint: string): string {
   return JSON.stringify({ error, hint });
+}
+
+function tableNotFoundJson(databaseName: string, tableName: string): string {
+  return errorJson(
+    `Table "${tableName}" not found in database "${databaseName}".`,
+    LIST_TABLES_HINT,
+  );
 }
 
 /**
@@ -52,7 +64,7 @@ function schemaHint(
   protectedColumns: ReturnType<typeof protectColumns>,
 ): string {
   if (engine === "mongodb" && columnCount === 0) {
-    return "This collection is empty (or the field sample was too small to infer any columns). Confirm the collection name via get_database_schema.";
+    return EMPTY_COLLECTION_HINT;
   }
   const hasNotes = protectedColumns.some((c) => "comment" in c || "enum_values" in c);
   const hasProtected = protectedColumns.some((c) => "privacy" in c);
@@ -86,13 +98,10 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
         columns: [],
         indexes: [],
         foreignKeys: [],
-        hint: "This collection is empty (or the field sample was too small to infer any columns). Confirm the collection name via get_database_schema.",
+        hint: EMPTY_COLLECTION_HINT,
       });
     }
-    return errorJson(
-      `Table "${tableName}" not found in database "${conn.name}".`,
-      "Call get_database_schema to list available table names.",
-    );
+    return tableNotFoundJson(conn.name, tableName);
   }
 
   let metadata: TableMetadata;
@@ -113,10 +122,7 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
   }
 
   if (metadata.columns.length === 0 && engine !== "mongodb") {
-    return errorJson(
-      `Table "${tableName}" not found in database "${conn.name}".`,
-      "Call get_database_schema to list available table names.",
-    );
+    return tableNotFoundJson(conn.name, tableName);
   }
 
   const protectedColumns = protectColumns(policy, engine, tableName, metadata);
