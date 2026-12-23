@@ -7,6 +7,7 @@ import sqliteParser from "node-sql-parser/build/sqlite.js";
 import { analyzeMongoQuery } from "./mongoAnalysis.ts";
 import {
   categoryAction,
+  hasBlockRule,
   isMaskingAction,
   PII_CATEGORIES,
   scansValues,
@@ -517,6 +518,15 @@ class Analyzer {
   }
 }
 
+function unparsedWithBlockedColumnsFailure(): QueryAnalysis {
+  return {
+    ok: false,
+    error:
+      "This privacy policy blocks some columns, and the SQL parser could not read this query, so it could not confirm that the query avoids them. It was not run.",
+    hint: "Simplify the SQL so the parser can read it. For example, replace GROUPING SETS with a UNION ALL of separate GROUP BY queries.",
+  };
+}
+
 function strictParseFailure(): QueryAnalysis {
   return {
     ok: false,
@@ -563,7 +573,10 @@ export function analyzeSqlQuery(
     const { parser, database } = parserFor(engine);
     ast = parser.astify(inner, { database });
   } catch {
-    return strict || policy.hiddenTables.length > 0 ? strictParseFailure() : EMPTY_ANALYSIS;
+    if (strict || policy.hiddenTables.length > 0) return strictParseFailure();
+    // The parser is the only check on column references, so it cannot be skipped while a column is blocked.
+    if (hasBlockRule(policy)) return unparsedWithBlockedColumnsFailure();
+    return EMPTY_ANALYSIS;
   }
 
   const statements = (Array.isArray(ast) ? ast : [ast]).filter(isNode);
@@ -653,9 +666,7 @@ export function analyzeQuery(
   engine: DbEngineType,
   policy: PrivacyPolicy,
 ): QueryAnalysis {
-  const anyBlock =
-    policy.columnRules.some((rule) => rule.action === "block") ||
-    PII_CATEGORIES.some((category) => categoryAction(policy, category) === "block");
+  const anyBlock = hasBlockRule(policy);
   const anyMasked =
     policy.restrictMaskedColumns &&
     (PII_CATEGORIES.some((category) => {
