@@ -32,7 +32,7 @@ const faqJsonLd = {
   description="Read-only MySQL and MariaDB MCP server for Claude, Cursor and VS Code. Credentials stay encrypted on your computer, writes are blocked and data is masked."
   kicker="MySQL"
   heading="MySQL MCP server for AI agents"
-  updated="2026-12-11"
+  updated="2026-12-24"
 >
   <Fragment slot="head">
     <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
@@ -108,6 +108,13 @@ GRANT SELECT ON shop.* TO 'db_mcp_reader'@'%';`}</code></pre>
     <li>Hidden tables are left out of schema results, and queries that touch them are rejected.</li>
     <li>Sensitive columns come back masked, such as card numbers and national IDs.</li>
   </ul>
+
+  <h2>Related guides</h2>
+  <p>
+    Read <a href="/best-mcp-tools-for-databases/">how to choose a database MCP server</a> for the
+    checks that matter before you connect, or{" "}
+    <a href="/database-mcp-server/">what a database MCP server is</a> for the basics.
+  </p>
 
   <h2>Frequently asked questions</h2>
   <div class="faq">
