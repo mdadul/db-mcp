@@ -118,7 +118,10 @@ async function rejectQuery(
 ): Promise<StructuredQueryResult> {
   await db.insert(queryLogs).values({
     databaseConnectionId: row.id,
-    query: row.type === "mongodb" ? (sanitizeToolArgs(query) ?? "") : sanitizeQuery(query),
+    query:
+      row.type === "mongodb"
+        ? (sanitizeToolArgs(query) ?? "")
+        : sanitizeQuery(query, row.type as DbEngineType),
     executionTimeMs: 0,
     rowCount: null,
     status: "blocked",
@@ -237,7 +240,9 @@ export async function executeQueryStructured(
       // Same redaction as tool-call args: literals can contain secrets.
       // MongoDB queries are JSON, so keep their structure and redact sensitive keys.
       query:
-        row.type === "mongodb" ? (sanitizeToolArgs(finalQuery) ?? "") : sanitizeQuery(finalQuery),
+        row.type === "mongodb"
+          ? (sanitizeToolArgs(finalQuery) ?? "")
+          : sanitizeQuery(finalQuery, row.type as DbEngineType),
       executionTimeMs,
       rowCount: status === "success" ? rows.length : null,
       status,

@@ -1,3 +1,5 @@
+import type { DbEngineType } from "@server/domain/dbEngine.ts";
+
 /** Keys and assignments that name a credential. Shared by the key and assignment matchers below. */
 const SECRET_WORDS = "password|passwd|secret|token|api[_-]?key|authorization|credential";
 const MAX_TOOL_ARGS_BYTES = 2 * 1024;
@@ -7,7 +9,17 @@ const SENSITIVE_ASSIGNMENT = new RegExp(
   "gi",
 );
 const URL_PASSWORD = /([a-z][a-z\d+.-]*:\/\/[^:/\s@]+:)[^@/\s]+@/gi;
-const SQL_QUOTED_TEXT = /'(?:''|[^'])*'|"(?:""|[^"])*"/g;
+// A quoted value runs to its closing quote, or to the end of the text when it is never closed, so
+// part of a literal is never stored. Backslash escapes are honoured because MySQL uses them. For
+// PostgreSQL, where a backslash is an ordinary character, this redacts more than necessary, which
+// is the safe direction for a log.
+const SINGLE_QUOTED = /'(?:''|\\[\s\S]|[^'\\])*(?:'|$)/g;
+const DOUBLE_QUOTED = /"(?:""|\\[\s\S]|[^"\\])*(?:"|$)/g;
+/** Engines where a double-quoted name is an identifier rather than a string value. */
+const DOUBLE_QUOTES_NAME_IDENTIFIERS: ReadonlySet<DbEngineType> = new Set([
+  "postgresql",
+  "redshift",
+]);
 
 function sanitizeText(value: string): string {
   return value
@@ -15,9 +27,19 @@ function sanitizeText(value: string): string {
     .replace(SENSITIVE_ASSIGNMENT, "$1$2[REDACTED]");
 }
 
-/** Redacts SQL string literals and credential-looking assignments before the text is stored. */
-export function sanitizeQuery(query: string): string {
-  return sanitizeText(query.replace(SQL_QUOTED_TEXT, "'[REDACTED]'"));
+/**
+ * Redacts SQL string literals and credential-looking assignments before the text is stored.
+ * On PostgreSQL and Redshift, double quotes name identifiers, so they are kept for the activity
+ * view. Without an engine, or on an engine where double quotes can hold a value (MySQL), they are
+ * redacted too.
+ */
+export function sanitizeQuery(query: string, engine?: DbEngineType): string {
+  const literalsRedacted = query.replace(SINGLE_QUOTED, "'[REDACTED]'");
+  const keepIdentifiers = engine !== undefined && DOUBLE_QUOTES_NAME_IDENTIFIERS.has(engine);
+  const quotedRedacted = keepIdentifiers
+    ? literalsRedacted
+    : literalsRedacted.replace(DOUBLE_QUOTED, "'[REDACTED]'");
+  return sanitizeText(quotedRedacted);
 }
 
 function redactArguments(value: unknown): unknown {

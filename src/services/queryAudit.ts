@@ -31,7 +31,9 @@ export interface AuditEntry {
  */
 export async function writeAuditLog(ctx: QueryRunContext, entry: AuditEntry): Promise<void> {
   const storedQuery =
-    ctx.engine === "mongodb" ? (sanitizeToolArgs(entry.query) ?? "") : sanitizeQuery(entry.query);
+    ctx.engine === "mongodb"
+      ? (sanitizeToolArgs(entry.query) ?? "")
+      : sanitizeQuery(entry.query, ctx.engine);
   await db
     .insert(queryLogs)
     .values({

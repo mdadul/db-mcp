@@ -17,19 +17,45 @@ test("sanitizeQuery treats a doubled quote inside a literal as part of that lite
   assert.equal(sanitizeQuery("SELECT 'it''s' AS note"), "SELECT '[REDACTED]' AS note");
 });
 
-test("sanitizeQuery redacts double-quoted identifiers too (current behaviour)", () => {
-  // Identifiers are not values, so this hides table and column names from the activity view.
+test("sanitizeQuery keeps PostgreSQL and Redshift identifiers in double quotes", () => {
   assert.equal(
-    sanitizeQuery('SELECT "user_id" FROM "orders"'),
-    "SELECT '[REDACTED]' FROM '[REDACTED]'",
+    sanitizeQuery('SELECT "user_id" FROM "orders"', "postgresql"),
+    'SELECT "user_id" FROM "orders"',
+  );
+  assert.equal(
+    sanitizeQuery('SELECT "user_id" FROM "orders" WHERE "note" = \'x\'', "redshift"),
+    'SELECT "user_id" FROM "orders" WHERE "note" = \'[REDACTED]\'',
   );
 });
 
-test("sanitizeQuery leaks a fragment after a backslash-escaped quote (current behaviour)", () => {
-  // The literal pattern only understands doubled quotes, so MySQL-style \' escapes end the match early.
+test("sanitizeQuery redacts double-quoted values on MySQL, SQLite and when the engine is unknown", () => {
   assert.equal(
-    sanitizeQuery("SELECT 1 WHERE a = 'it\\'s secret' AND b = 1"),
-    "SELECT 1 WHERE a = '[REDACTED]'s secret' AND b = 1",
+    sanitizeQuery('SELECT * FROM users WHERE name = "John"', "mysql"),
+    "SELECT * FROM users WHERE name = '[REDACTED]'",
+  );
+  assert.equal(
+    sanitizeQuery('SELECT * FROM users WHERE name = "John"', "sqlite"),
+    "SELECT * FROM users WHERE name = '[REDACTED]'",
+  );
+  assert.equal(
+    sanitizeQuery('SELECT * FROM users WHERE name = "John"'),
+    "SELECT * FROM users WHERE name = '[REDACTED]'",
+  );
+});
+
+test("sanitizeQuery redacts a literal with a backslash-escaped quote in full", () => {
+  assert.equal(
+    sanitizeQuery("SELECT 1 WHERE a = 'it\\'s secret' AND b = 1", "mysql"),
+    "SELECT 1 WHERE a = '[REDACTED]' AND b = 1",
+  );
+});
+
+test("sanitizeQuery never stores part of an unclosed literal", () => {
+  // The rest of the text is redacted, which is the safe direction for a log.
+  assert.equal(sanitizeQuery("SELECT 'secret, id FROM t"), "SELECT '[REDACTED]'");
+  assert.equal(
+    sanitizeQuery("SELECT 'C:\\' AS path, id FROM t", "postgresql"),
+    "SELECT '[REDACTED]'",
   );
 });
 
