@@ -106,6 +106,8 @@ process.on("unhandledRejection", (reason) => {
   console.error("[UNHANDLED REJECTION]", reason);
 });
 
+// After an uncaught exception the process state is unknown, so shut down instead of serving requests.
 process.on("uncaughtException", (error) => {
   console.error("[UNCAUGHT EXCEPTION]", error);
+  void shutdown("uncaught exception", 1);
 });
