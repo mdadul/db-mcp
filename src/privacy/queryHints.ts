@@ -85,3 +85,16 @@ export function totalHint(
 export function isTimeoutMessage(message: string): boolean {
   return TIMEOUT_MESSAGE.test(message);
 }
+
+/**
+ * Note for a total count that could not be produced. Only a timeout is reported as one. Any other
+ * failure gets a generic note, because a driver message can contain row values.
+ */
+export function totalCountFailureNote(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  const clientGuardTimeout = err instanceof Error && err.name === "ClientGuardTimeoutError";
+  if (clientGuardTimeout || isTimeoutMessage(message)) {
+    return "The total row count did not finish within the timeout. Narrow the date window and try again.";
+  }
+  return "The total row count could not be read. Check the query, or narrow it with a WHERE clause and try again.";
+}
