@@ -1,17 +1,20 @@
 import { db } from "@server/db/client.ts";
-import { queryLogs } from "@server/db/schema.ts";
+import { queryLogs, type DatabaseConnectionRow } from "@server/db/schema.ts";
 import { BadRequestError } from "@server/errors.ts";
 import { runProtectedQuery, type ProtectedQueryOptions } from "@server/privacy/protectedQuery.ts";
 import { quoteIdentifier } from "@server/query/identifiers.ts";
 import {
   assertReadOnly,
+  capRowCount,
   injectLimit,
   DEFAULT_ROW_LIMIT,
   QUERY_TIMEOUT_MS,
+  ROW_RETURNING_STATEMENT,
 } from "@server/query/safety.ts";
 import { sanitizeQuery, sanitizeToolArgs } from "@server/services/activitySanitizer.ts";
 import { getExecutor } from "@server/services/connPool.ts";
 import { type DbConfig } from "@server/services/dbExecutor.ts";
+import { withQueryTimeout } from "@server/services/queryTimeout.ts";
 import { desc, eq } from "drizzle-orm";
 
 import { getTableSchemaApi } from "./schemaIntrospection.ts";
@@ -49,7 +52,10 @@ export async function browseTableRows(
         limit: input.limit + 1,
         offset: input.offset,
       });
-      rows = await executor.query<Record<string, unknown>>(auditQuery);
+      rows = await withQueryTimeout(
+        executor.query<Record<string, unknown>>(auditQuery),
+        QUERY_TIMEOUT_MS,
+      );
     } else {
       const table =
         row.type === "sqlite"
@@ -59,11 +65,14 @@ export async function browseTableRows(
         ? ` ORDER BY ${quoteIdentifier(input.orderBy, row.type as DbEngineType)} ${input.direction.toUpperCase()}`
         : "";
       auditQuery = `SELECT * FROM ${table}${order} LIMIT ${input.limit + 1} OFFSET ${input.offset}`;
-      rows = await executor.query<Record<string, unknown>>(auditQuery);
+      rows = await withQueryTimeout(
+        executor.query<Record<string, unknown>>(auditQuery),
+        QUERY_TIMEOUT_MS,
+      );
     }
   } catch (error) {
     const executionTimeMs = Date.now() - startedAt;
-    await db.insert(queryLogs).values({
+    await recordQueryLog({
       databaseConnectionId: row.id,
       query: auditQuery,
       executionTimeMs,
@@ -81,7 +90,7 @@ export async function browseTableRows(
   const hasMore = rows.length > input.limit;
   const visibleRows = normalizeRows(rows.slice(0, input.limit));
   const columns = structure.columns.map(({ name, dataType }) => ({ name, dataType }));
-  await db.insert(queryLogs).values({
+  await recordQueryLog({
     databaseConnectionId: row.id,
     query: auditQuery,
     executionTimeMs,
@@ -102,6 +111,66 @@ export async function browseTableRows(
 // ---------------------------------------------------------------------------
 // Interactive Structured Query Execution
 // ---------------------------------------------------------------------------
+
+/**
+ * Writes an activity-log row. A failed log write is reported but does not fail the query it
+ * describes, so the user never loses a result because the log was unavailable.
+ */
+async function recordQueryLog(values: typeof queryLogs.$inferInsert): Promise<void> {
+  try {
+    await db.insert(queryLogs).values(values);
+  } catch (err) {
+    console.error(
+      "[DB] could not write the query log",
+      err instanceof Error ? err.name : "unknown",
+    );
+  }
+}
+
+/**
+ * Records a query that was refused before it ran, and returns the result the editor shows.
+ * The text is logged with its literals redacted, like every other query.
+ */
+async function rejectQuery(
+  row: DatabaseConnectionRow,
+  query: string,
+  source: "mcp" | "app",
+  message: string,
+  hint: string,
+): Promise<StructuredQueryResult> {
+  await recordQueryLog({
+    databaseConnectionId: row.id,
+    query:
+      row.type === "mongodb"
+        ? (sanitizeToolArgs(query) ?? "")
+        : sanitizeQuery(query, row.type as DbEngineType),
+    executionTimeMs: 0,
+    rowCount: null,
+    status: "blocked",
+    error: message,
+    source,
+  });
+  return {
+    success: false,
+    executionTimeMs: 0,
+    rowCount: 0,
+    columns: [],
+    rows: [],
+    error: message,
+    truncated: false,
+    hint,
+  };
+}
+
+/**
+ * Caps the rows a query can return to `cap`. SQL uses the same top-level LIMIT rewrite as the MCP
+ * path, so a LIMIT inside a subquery keeps its meaning. A statement that does not return rows is
+ * left as it is.
+ */
+function withRowCap(query: string, cap: number, engine: DbEngineType): string {
+  if (engine === "mongodb") return injectLimit(query, cap, engine);
+  return ROW_RETURNING_STATEMENT.test(query) ? capRowCount(query, cap, engine) : query;
+}
 
 export async function executeQueryStructured(
   id: string,
@@ -125,33 +194,24 @@ export async function executeQueryStructured(
       row.type === "mongodb"
         ? 'Use the read-only MongoDB JSON query shape: {"collection":"name","filter":{}}.'
         : "Only SELECT, EXPLAIN, SHOW, and DESCRIBE statements are allowed. Write operations are blocked.";
-    await db.insert(queryLogs).values({
-      databaseConnectionId: row.id,
-      query: row.type === "mongodb" ? (sanitizeToolArgs(query) ?? "") : sanitizeQuery(query),
-      executionTimeMs: 0,
-      rowCount: null,
-      status: "blocked",
-      error: message,
-      source,
-    });
-    return {
-      success: false,
-      executionTimeMs: 0,
-      rowCount: 0,
-      columns: [],
-      rows: [],
-      error: message,
-      truncated: false,
-      hint,
-    };
+    return rejectQuery(row, query, source, message, hint);
   }
 
   const effectiveLimit = limit ?? DEFAULT_ROW_LIMIT;
   const requestedLimit = effectiveLimit + 1;
-  const finalQuery = injectLimit(query, requestedLimit, row.type as DbEngineType).replace(
-    /\bLIMIT\s+(\d+)\b/i,
-    (_match, count: string) => `LIMIT ${Math.min(Number(count), requestedLimit)}`,
-  );
+  let finalQuery: string;
+  try {
+    finalQuery = withRowCap(query, requestedLimit, row.type as DbEngineType);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "The row limit could not be applied";
+    return rejectQuery(
+      row,
+      query,
+      source,
+      message,
+      "Use one top-level LIMIT <number>, optionally with OFFSET. FETCH FIRST and multiple LIMIT clauses are not supported.",
+    );
+  }
   const executor = await getExecutor(row.id, row as DbConfig);
 
   const start = Date.now();
@@ -161,18 +221,12 @@ export async function executeQueryStructured(
   let columns: { name: string }[] = [];
   let truncated = false;
   let hint: string | null = null;
-  let timeout: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    const rawRows = await Promise.race([
+    const rawRows = await withQueryTimeout(
       executor.query<Record<string, unknown>>(finalQuery),
-      new Promise<never>((_, reject) => {
-        timeout = setTimeout(
-          () => reject(new Error(`Query timed out after ${QUERY_TIMEOUT_MS / 1000}s`)),
-          QUERY_TIMEOUT_MS,
-        );
-      }),
-    ]);
+      QUERY_TIMEOUT_MS,
+    );
 
     const fetchedRows = Array.isArray(rawRows) ? normalizeRows(rawRows) : [];
     truncated = fetchedRows.length > effectiveLimit;
@@ -190,7 +244,6 @@ export async function executeQueryStructured(
         ? "Check the SQL syntax for this database engine and try the query again."
         : "Check the referenced table and column names. Use the schema endpoints to inspect the database.";
   }
-  if (timeout) clearTimeout(timeout);
 
   const executionTimeMs = Date.now() - start;
 
@@ -202,7 +255,9 @@ export async function executeQueryStructured(
       // Same redaction as tool-call args: literals can contain secrets.
       // MongoDB queries are JSON, so keep their structure and redact sensitive keys.
       query:
-        row.type === "mongodb" ? (sanitizeToolArgs(finalQuery) ?? "") : sanitizeQuery(finalQuery),
+        row.type === "mongodb"
+          ? (sanitizeToolArgs(finalQuery) ?? "")
+          : sanitizeQuery(finalQuery, row.type as DbEngineType),
       executionTimeMs,
       rowCount: status === "success" ? rows.length : null,
       status,

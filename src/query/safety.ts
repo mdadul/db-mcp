@@ -5,9 +5,10 @@ import { LIMIT_BOUNDS } from "@server/privacy/constants.ts";
 // and MySQL `SELECT ... INTO OUTFILE/DUMPFILE/@var`. Like the other keywords it is
 // matched anywhere, so a literal such as 'log into' is also rejected: the check
 // errs on the side of blocking. A read-only database user remains required,
-// because a pattern check cannot see side-effecting functions.
+// because a pattern check cannot see side-effecting functions. REPLACE is matched only as
+// REPLACE INTO, because REPLACE(...) is an ordinary string function.
 const WRITE_PATTERN =
-  /\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|REPLACE|MERGE|CALL|EXEC|GRANT|REVOKE|LOCK|UNLOCK|SET|LOAD|INTO|COPY|VACUUM|REINDEX)\b/i;
+  /\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|MERGE|CALL|EXEC|GRANT|REVOKE|LOCK|UNLOCK|SET|LOAD|INTO|COPY|VACUUM|REINDEX)\b|\bREPLACE\s+INTO\b/i;
 
 const READ_PATTERN = /^\s*(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|WITH)\b/i;
 

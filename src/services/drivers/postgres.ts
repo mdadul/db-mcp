@@ -62,9 +62,13 @@ export async function createPostgresExecutor(config: DbConfig): Promise<DbExecut
             column: attribute.col,
           });
         }
-      } catch {
-        // Origin lookup is best effort: without it the privacy engine falls back to
-        // output names and value scanning.
+      } catch (err) {
+        // The privacy engine matches output columns to their source table columns. Without that,
+        // `SELECT email AS contact` would pass a masked column through unmasked, so fail instead.
+        throw new Error(
+          "Could not read the source columns of this result, so the privacy policy cannot be applied.",
+          { cause: err },
+        );
       }
     }
     return columns.map((column) => {

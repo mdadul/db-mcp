@@ -8,6 +8,7 @@ import { getExecutor } from "@server/services/connPool.ts";
 
 import { schemaFallbackHint } from "./schemaNotes.ts";
 import { readMetadata, type TableMetadata } from "./tableMetadata.ts";
+import { toolFailure, toolSuccess, type ToolOutcome } from "./toolOutcome.ts";
 
 // ---------------------------------------------------------------------------
 // Response
@@ -18,12 +19,12 @@ const EMPTY_COLLECTION_HINT =
 
 const LIST_TABLES_HINT = "Call get_database_schema to list available table names.";
 
-function errorJson(error: string, hint: string): string {
-  return JSON.stringify({ error, hint });
+function errorOutcome(error: string, hint: string): ToolOutcome {
+  return toolFailure(JSON.stringify({ error, hint }));
 }
 
-function tableNotFoundJson(databaseName: string, tableName: string): string {
-  return errorJson(
+function tableNotFoundOutcome(databaseName: string, tableName: string): ToolOutcome {
+  return errorOutcome(
     `Table "${tableName}" not found in database "${databaseName}".`,
     LIST_TABLES_HINT,
   );
@@ -79,9 +80,9 @@ function schemaHint(
   ].join("");
 }
 
-export async function getTableSchema(databaseId: string, tableName: string): Promise<string> {
+export async function getTableSchema(databaseId: string, tableName: string): Promise<ToolOutcome> {
   const lookup = await findEnabledConnection(databaseId);
-  if (!lookup.ok) return errorJson(lookup.error, lookup.hint);
+  if (!lookup.ok) return errorOutcome(lookup.error, lookup.hint);
   const conn = lookup.connection;
   const engine = conn.type;
 
@@ -90,18 +91,20 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
     // A hidden table looks the same as a missing one. A MongoDB collection gets an empty result
     // instead, which is how an empty collection is reported.
     if (engine === "mongodb") {
-      return JSON.stringify({
-        database: conn.name,
-        type: conn.type,
-        privacy_mode: policy.mode,
-        table: tableName,
-        columns: [],
-        indexes: [],
-        foreignKeys: [],
-        hint: EMPTY_COLLECTION_HINT,
-      });
+      return toolSuccess(
+        JSON.stringify({
+          database: conn.name,
+          type: conn.type,
+          privacy_mode: policy.mode,
+          table: tableName,
+          columns: [],
+          indexes: [],
+          foreignKeys: [],
+          hint: EMPTY_COLLECTION_HINT,
+        }),
+      );
     }
-    return tableNotFoundJson(conn.name, tableName);
+    return tableNotFoundOutcome(conn.name, tableName);
   }
 
   let metadata: TableMetadata;
@@ -110,31 +113,35 @@ export async function getTableSchema(databaseId: string, tableName: string): Pro
     metadata = await readMetadata(engine, executor, conn.databaseName, tableName);
   } catch (err: unknown) {
     const cleanMsg = sanitizeErrorMessage(err instanceof Error ? err.message : String(err), policy);
-    return JSON.stringify({
-      error: cleanMsg,
-      database: conn.name,
-      table: tableName,
-      columns: [],
-      indexes: [],
-      foreignKeys: [],
-      hint: schemaFallbackHint(engine, tableName),
-    });
+    return toolFailure(
+      JSON.stringify({
+        error: cleanMsg,
+        database: conn.name,
+        table: tableName,
+        columns: [],
+        indexes: [],
+        foreignKeys: [],
+        hint: schemaFallbackHint(engine, tableName),
+      }),
+    );
   }
 
   if (metadata.columns.length === 0 && engine !== "mongodb") {
-    return tableNotFoundJson(conn.name, tableName);
+    return tableNotFoundOutcome(conn.name, tableName);
   }
 
   const protectedColumns = protectColumns(policy, engine, tableName, metadata);
-  return JSON.stringify({
-    database: conn.name,
-    type: conn.type,
-    privacy_mode: policy.mode,
-    table: tableName,
-    columns: protectedColumns,
-    indexes: metadata.indexes,
-    foreignKeys: metadata.foreignKeys,
-    ...(metadata.partialNotice ? { notes: metadata.partialNotice } : {}),
-    hint: schemaHint(engine, metadata.columns.length, protectedColumns),
-  });
+  return toolSuccess(
+    JSON.stringify({
+      database: conn.name,
+      type: conn.type,
+      privacy_mode: policy.mode,
+      table: tableName,
+      columns: protectedColumns,
+      indexes: metadata.indexes,
+      foreignKeys: metadata.foreignKeys,
+      ...(metadata.partialNotice ? { notes: metadata.partialNotice } : {}),
+      hint: schemaHint(engine, metadata.columns.length, protectedColumns),
+    }),
+  );
 }

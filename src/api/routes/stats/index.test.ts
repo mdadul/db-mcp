@@ -108,11 +108,13 @@ test("daily stats combine query and tool totals, zero-fill UTC days and filter b
     avgMs: 100,
     rows: 5,
   });
+  // Errors count queries that did not succeed. The failed tool call is not counted again, because a
+  // failed MCP query is recorded in both tables.
   assert.deepEqual(result.days[1], {
     date: result.days[1]?.date,
     toolCalls: 2,
     queries: 2,
-    errors: 2,
+    errors: 1,
     avgMs: 30,
     rows: 5,
   });

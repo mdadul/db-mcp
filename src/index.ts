@@ -13,6 +13,7 @@ import { app, handleAppError } from "./app.ts";
 import { closeDb } from "./db/client.ts";
 import { runMigrations } from "./db/runMigrations.ts";
 import { handleMcpRequest } from "./mcp/server.ts";
+import { parsePort } from "./serverPort.ts";
 import { closeAll } from "./services/connPool.ts";
 
 const SHUTDOWN_TIMEOUT_MS = 5000;
@@ -30,7 +31,13 @@ if (!sessionToken) {
 // Run migrations before accepting traffic
 await runMigrations();
 
-const port = Number(process.env.PORT ?? 4080);
+let port: number;
+try {
+  port = parsePort(process.env.PORT);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+}
 const hostname = process.env.HOST ?? "127.0.0.1";
 
 // Middleware must be registered before the routes it guards. Hono only runs
@@ -106,6 +113,8 @@ process.on("unhandledRejection", (reason) => {
   console.error("[UNHANDLED REJECTION]", reason);
 });
 
+// After an uncaught exception the process state is unknown, so shut down instead of serving requests.
 process.on("uncaughtException", (error) => {
   console.error("[UNCAUGHT EXCEPTION]", error);
+  void shutdown("uncaught exception", 1);
 });

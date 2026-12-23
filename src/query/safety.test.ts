@@ -20,6 +20,9 @@ describe("assertReadOnly", () => {
     "DESCRIBE users",
     "DESC orders",
     "WITH cte AS (SELECT 1) SELECT * FROM cte",
+    // REPLACE is also a string function; only REPLACE INTO writes
+    "SELECT REPLACE(email, '@', '') FROM users",
+    "select replace(name, 'a', 'b') as n from users",
   ];
 
   for (const sql of allowed) {
@@ -45,6 +48,7 @@ describe("assertReadOnly", () => {
     "WITH x AS (INSERT INTO t VALUES (1) RETURNING *) SELECT * FROM x",
     "WITH x AS (DELETE FROM t RETURNING *) SELECT * FROM x",
     "WITH x AS (UPDATE t SET a=1 RETURNING *) SELECT * FROM x",
+    "WITH x AS (REPLACE INTO t VALUES (1)) SELECT * FROM x",
   ];
 
   for (const sql of blocked) {

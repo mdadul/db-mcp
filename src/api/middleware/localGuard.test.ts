@@ -7,13 +7,17 @@ import { apiGuard, hostGuard, mcpOriginGuard, parseAllowedOrigins } from "./loca
 
 const PORT = 4080;
 const LOCAL_HOST = `127.0.0.1:${PORT}`;
+const TEST_SESSION = "test-session-token";
 
 function buildApp(options: { sessionToken?: string; allowedOrigins?: string[] } = {}) {
   const root = new Hono();
   root.use("*", hostGuard(PORT));
   root.use(
     "/api/*",
-    apiGuard({ sessionToken: options.sessionToken, allowedOrigins: options.allowedOrigins }),
+    apiGuard({
+      sessionToken: options.sessionToken ?? TEST_SESSION,
+      allowedOrigins: options.allowedOrigins,
+    }),
   );
   root.all("/mcp", mcpOriginGuard, (c) => c.text("mcp-ok"));
   root.get("/api/health", (c) => c.json({ status: "ok" }));
@@ -26,13 +30,15 @@ interface SendOptions {
   method?: string;
   host?: string;
   origin?: string;
-  session?: string;
+  /** The X-App-Session value. Defaults to the test token; null sends no header at all. */
+  session?: string | null;
 }
 
 function send(app: Hono, path: string, options: SendOptions = {}) {
   const headers: Record<string, string> = { host: options.host ?? LOCAL_HOST };
   if (options.origin !== undefined) headers.origin = options.origin;
-  if (options.session !== undefined) headers["x-app-session"] = options.session;
+  const session = options.session === undefined ? TEST_SESSION : options.session;
+  if (session !== null) headers["x-app-session"] = session;
   return app.request(path, { method: options.method ?? "GET", headers });
 }
 
@@ -127,7 +133,7 @@ describe("apiGuard origins and CORS", () => {
 
   test("CORS headers are present on 401 errors so the browser can read them", async () => {
     const app = buildApp({ sessionToken: "s3cret" });
-    const res = await send(app, "/api/databases", { origin: "tauri://localhost" });
+    const res = await send(app, "/api/databases", { origin: "tauri://localhost", session: null });
     assert.equal(res.status, 401);
     assert.equal(res.headers.get("access-control-allow-origin"), "tauri://localhost");
   });
@@ -138,7 +144,7 @@ describe("apiGuard session token", () => {
   const app = buildApp({ sessionToken: TOKEN });
 
   test("rejects a missing X-App-Session header with 401 JSON { error, hint }", async () => {
-    const res = await send(app, "/api/databases");
+    const res = await send(app, "/api/databases", { session: null });
     assert.equal(res.status, 401);
     const body = (await res.json()) as { error: string; hint: string };
     assert.ok(body.error);
@@ -156,7 +162,7 @@ describe("apiGuard session token", () => {
   });
 
   test("checks the session on writes as well", async () => {
-    const res = await send(app, "/api/databases", { method: "POST" });
+    const res = await send(app, "/api/databases", { method: "POST", session: null });
     assert.equal(res.status, 401);
   });
 
@@ -166,13 +172,11 @@ describe("apiGuard session token", () => {
   });
 
   test("does not exempt other methods on /api/health", async () => {
-    const res = await send(app, "/api/health", { method: "POST" });
+    const res = await send(app, "/api/health", { method: "POST", session: null });
     assert.equal(res.status, 401);
   });
 
-  test("passes everything through when no session token is configured", async () => {
-    const open = buildApp();
-    const res = await send(open, "/api/databases");
-    assert.equal(res.status, 200);
+  test("refuses to build a guard without a session token, so /api is never open", () => {
+    assert.throws(() => apiGuard({ sessionToken: "" }), /session token/);
   });
 });

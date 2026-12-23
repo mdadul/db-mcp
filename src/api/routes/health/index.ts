@@ -11,6 +11,5 @@ export const healthRoutes = new Hono().get("/health", (c) =>
     status: "ok",
     app: "db-mcp",
     version: APP_VERSION,
-    pid: process.pid,
   } as const),
 );

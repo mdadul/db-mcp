@@ -133,7 +133,15 @@ function isInMemorySqliteDatabase(databasePath: string): boolean {
 }
 
 export async function createSqliteExecutor(config: DbConfig): Promise<DbExecutor> {
-  const sqliteDb = new BetterSqlite3(config.databaseName);
+  // A file is opened read-only, so the driver refuses writes even when a statement passes the text
+  // check (INSERT ... RETURNING returns rows and would otherwise run). A missing file is an error
+  // rather than a new empty database. An in-memory database has nothing to protect.
+  const sqliteDb = new BetterSqlite3(
+    config.databaseName,
+    isInMemorySqliteDatabase(config.databaseName)
+      ? undefined
+      : { readonly: true, fileMustExist: true },
+  );
   return {
     type: "sqlite",
     async query<T = Record<string, unknown>>(sqlString: string, params?: unknown[]): Promise<T[]> {

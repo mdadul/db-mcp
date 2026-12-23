@@ -62,8 +62,8 @@ export const mcpOriginGuard: MiddlewareHandler = async (c, next) => {
 };
 
 export interface ApiGuardOptions {
-  /** Value of APP_SESSION_TOKEN. When empty/unset the session check is skipped. */
-  sessionToken?: string | undefined;
+  /** Value of APP_SESSION_TOKEN. Every request except GET /api/health must send it. */
+  sessionToken: string;
   /** Extra origins on top of BUILTIN_ALLOWED_ORIGINS (from ALLOWED_ORIGINS). */
   allowedOrigins?: readonly string[];
 }
@@ -72,14 +72,16 @@ export interface ApiGuardOptions {
  * Guards /api:
  * - Origin must be absent or allowlisted. Allowed origins get CORS headers.
  * - OPTIONS preflight is answered with 204.
- * - When a session token is configured, every request except GET /api/health
- *   must send it in X-App-Session.
+ * - Every request except GET /api/health must send the session token in X-App-Session.
  *
  * Mount with `root.use("/api/*", apiGuard(...))` before the routes it protects.
  */
-export function apiGuard(options: ApiGuardOptions = {}): MiddlewareHandler {
+export function apiGuard(options: ApiGuardOptions): MiddlewareHandler {
+  // Without a token the session check would have nothing to compare against, so refuse to build it.
+  if (!options.sessionToken)
+    throw new Error("apiGuard needs a session token and refuses to run without one");
   const allowedOrigins = new Set([...BUILTIN_ALLOWED_ORIGINS, ...(options.allowedOrigins ?? [])]);
-  const sessionToken = options.sessionToken || undefined;
+  const sessionToken = options.sessionToken;
 
   return async (c: Context, next: Next) => {
     const origin = c.req.header("origin");
@@ -105,7 +107,7 @@ export function apiGuard(options: ApiGuardOptions = {}): MiddlewareHandler {
     }
 
     const isHealth = c.req.method === "GET" && c.req.path === HEALTH_PATH;
-    if (sessionToken && !isHealth) {
+    if (!isHealth) {
       const provided = c.req.header(SESSION_HEADER) ?? "";
       if (!constantTimeEquals(provided, sessionToken)) {
         return c.json(

@@ -4,6 +4,7 @@ import test from "node:test";
 import type { DbEngineType } from "@server/domain/dbEngine.ts";
 
 import {
+  PII_CATEGORIES,
   policyFromStorage,
   type ColumnRule,
   type PrivacyMode,
@@ -15,6 +16,15 @@ function policy(mode: PrivacyMode, columnRules: Partial<ColumnRule>[] = []): Pri
   return {
     ...policyFromStorage(mode, null),
     columnRules: columnRules.map((rule) => ({ table: null, action: "block", column: "", ...rule })),
+  };
+}
+
+/** The same policy with every category set to mask, so no column is blocked. */
+function withoutBlocks(p: PrivacyPolicy): PrivacyPolicy {
+  return {
+    ...p,
+    columnRules: p.columnRules.filter((rule) => rule.action !== "block"),
+    categoryActions: Object.fromEntries(PII_CATEGORIES.map((category) => [category, "mask"])),
   };
 }
 
@@ -214,10 +224,12 @@ test("setting can be disabled, explicit allow rules are exempt, and mask rules a
   assert.deepEqual(policyFromStorage("strict", JSON.stringify({})).hiddenTables, []);
 });
 
-test("Strict rejects unparseable SQL; Balanced lets it through to output sanitization", () => {
+test("unparseable SQL is rejected whenever the policy blocks a column, and allowed when nothing is blocked", () => {
   const query = "SELECT id FROM users WHERE tsv @@@ weird_operator";
   assert.equal(rejected(query, strict), true);
-  assert.equal(analyzeQuery(query, "postgresql", balanced).ok, true);
+  // Balanced blocks password and token columns by default, so the parser's blind spot could hide them.
+  assert.equal(rejected(query, balanced), true);
+  assert.equal(analyzeQuery(query, "postgresql", withoutBlocks(balanced)).ok, true);
 });
 
 test("hidden tables are rejected throughout parsed SQL across supported dialects", () => {
@@ -294,7 +306,11 @@ test("hidden table policies reject parse failures in every mode but do not chang
         `${engine} ${mode}`,
       );
     }
-    assert.equal(analyzeQuery(query, engine, balanced).ok, true, `${engine} without hidden tables`);
+    assert.equal(
+      analyzeQuery(query, engine, withoutBlocks(balanced)).ok,
+      true,
+      `${engine} without blocks or hidden tables`,
+    );
   }
   assert.equal(
     analyzeQuery("SELECT * FROM hidden", "postgresql", withHiddenTables(policy("full"), ["hidden"]))

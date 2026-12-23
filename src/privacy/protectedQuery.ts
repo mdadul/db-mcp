@@ -24,7 +24,14 @@ import {
 } from "./engine.ts";
 import type { PrivacyMode, PrivacyPolicy } from "./policy.ts";
 import type { QueryAnalysis } from "./queryAnalysis.ts";
-import { errorHint, isTimeoutMessage, successHint, timeoutHint, totalHint } from "./queryHints.ts";
+import {
+  errorHint,
+  isTimeoutMessage,
+  successHint,
+  timeoutHint,
+  totalCountFailureNote,
+  totalHint,
+} from "./queryHints.ts";
 import type { PrivacyPayloadSummary, QueryErrorPayload, QueryPayload } from "./queryPayload.ts";
 import { analyzeQuery } from "./sqlAnalysis.ts";
 import { getGlobalPolicy } from "./store.ts";
@@ -144,11 +151,8 @@ async function countMatchingRows(
     return Number.isFinite(value)
       ? { rows: value, note: null }
       : { rows: null, note: "The total row count could not be read." };
-  } catch {
-    return {
-      rows: null,
-      note: "The total row count did not finish within the timeout. Narrow the date window and try again.",
-    };
+  } catch (err) {
+    return { rows: null, note: totalCountFailureNote(err) };
   }
 }
 

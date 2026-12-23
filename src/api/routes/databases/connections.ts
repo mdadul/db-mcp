@@ -1,5 +1,6 @@
 import { db } from "@server/db/client.ts";
 import { databaseConnections, queryLogs, toolCalls } from "@server/db/schema.ts";
+import { BadRequestError } from "@server/errors.ts";
 import { removeConnection } from "@server/services/connPool.ts";
 import { encrypt } from "@server/services/credentials.ts";
 import { eq, sql } from "drizzle-orm";
@@ -79,7 +80,13 @@ export async function updateDatabase(
   id: string,
   input: UpdateDatabaseInput,
 ): Promise<DatabaseConnection> {
-  await findOrThrow(id); // 404 if not found
+  const existing = await findOrThrow(id); // 404 if not found
+  if (input.type !== undefined && input.type !== existing.type) {
+    throw new BadRequestError(
+      "The database engine of an existing connection cannot be changed",
+      "Create a new connection for the other engine.",
+    );
+  }
 
   const updates: Partial<typeof databaseConnections.$inferInsert> = {};
 
@@ -107,7 +114,7 @@ export async function updateDatabase(
     input.ssl !== undefined ||
     Boolean(input.password);
   if (connectionFieldChanged) {
-    removeConnection(id);
+    await removeConnection(id);
   }
 
   updates.updatedAt = new Date();
@@ -123,7 +130,7 @@ export async function updateDatabase(
 
 export async function deleteDatabase(id: string): Promise<void> {
   await findOrThrow(id); // 404 if not found
-  removeConnection(id);
+  await removeConnection(id);
   await db.delete(databaseConnections).where(eq(databaseConnections.id, id));
 }
 

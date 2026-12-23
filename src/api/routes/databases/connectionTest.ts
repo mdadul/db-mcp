@@ -13,7 +13,7 @@ export async function testConnection(
 ): Promise<TestResult & { code?: string; serverVersion?: string }> {
   const row = await findOrThrow(id);
   const result = await testConnectionConfig(dbConfig(row));
-  removeConnection(id);
+  await removeConnection(id);
   await db
     .update(databaseConnections)
     .set({
