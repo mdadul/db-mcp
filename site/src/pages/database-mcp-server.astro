@@ -1,0 +1,154 @@
+---
+import Article from "../layouts/Article.astro";
+
+const faqs = [
+  {
+    q: "Is a database MCP server the same as a database driver?",
+    a: "No. A driver lets an application connect to a database. A database MCP server exposes database operations as tools for an AI client, and it adds its own rules about what the agent is allowed to do.",
+  },
+  {
+    q: "Does a database MCP server send my data to the AI model?",
+    a: "The server runs the queries and returns the results to the AI client you connected. What the model does with those results depends on that client and its provider. Check the privacy terms of your AI tool before you query sensitive data.",
+  },
+  {
+    q: "Can a database MCP server write to my database?",
+    a: "Some can. Read-only servers reject write statements, and many also offer a read-only setting. Confirm the behaviour in the tool's documentation, and still use a read-only database user, because that is the limit the database itself enforces.",
+  },
+  {
+    q: "Do I need one MCP server for each database?",
+    a: "Not necessarily. Many database MCP servers can connect to several databases at once, using a configuration file or the app's connection list. Each connection should have its own clearly labelled, read-only credentials.",
+  },
+];
+
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqs.map((f) => ({
+    "@type": "Question",
+    name: f.q,
+    acceptedAnswer: { "@type": "Answer", text: f.a },
+  })),
+};
+---
+
+<Article
+  title="What Is a Database MCP Server? How It Works"
+  description="A database MCP server lets AI agents list tables and run queries through the Model Context Protocol. Learn how it works, its tools and how to stay read-only."
+  kicker="Guide"
+  heading="What is a database MCP server?"
+  updated="2026-12-24"
+>
+  <Fragment slot="head">
+    <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
+  </Fragment>
+
+  <p>
+    A database MCP server is a small program that sits between an AI client and one or more
+    databases. It speaks the Model Context Protocol (MCP), an open standard for connecting AI
+    clients to tools and data. The AI client calls the server's tools to see what tables exist and
+    to answer questions from the results.
+  </p>
+
+  <h2>How it works</h2>
+  <ol>
+    <li>You start the server and give it a database connection, normally with a read-only user.</li>
+    <li>
+      Your AI client, such as Claude Desktop, Claude Code, Cursor or VS Code, connects to the server
+      and lists the tools it offers.
+    </li>
+    <li>
+      When you ask a question, the model calls a tool, for example to list tables. It then calls
+      another tool to read the columns it needs, runs a query and writes the answer.
+    </li>
+  </ol>
+
+  <h2>The tools a database MCP server usually exposes</h2>
+  <p>Most servers offer some version of these four operations:</p>
+  <ul>
+    <li>
+      <strong>List the connections or databases</strong>, so the agent knows what it can query.
+    </li>
+    <li>
+      <strong>List tables</strong>, often with a name filter so large schemas stay small.
+    </li>
+    <li>
+      <strong>Describe one table</strong>: its columns, types, keys and indexes.
+    </li>
+    <li>
+      <strong>Run a query</strong>, usually read-only, with a row limit on the results.
+    </li>
+  </ul>
+  <p>
+    Some servers add more tools, such as query plans for performance work or management actions for
+    a hosted platform. Each extra tool is more the agent can do, so check the list before you
+    connect.
+  </p>
+
+  <h2>How the client reaches the server</h2>
+  <p>
+    MCP servers use one of two transports. With <strong>stdio</strong>, the client starts the server
+    as a child process on your machine. With <strong>HTTP</strong>, the server runs on its own and
+    clients connect to a URL. DB MCP runs an HTTP endpoint on <code>127.0.0.1:4080/mcp</code>, so
+    only programs on your computer can reach it.
+  </p>
+  <p>
+    An HTTP server without authentication must stay on localhost unless you put an authenticating
+    proxy in front of it. Some open-source servers document this risk, so read the transport notes
+    before you expose one on a network.
+  </p>
+
+  <h2>What decides whether it is safe</h2>
+  <ul>
+    <li>
+      <strong>The database role.</strong> A user with SELECT only is the one limit the database
+      enforces. Everything else is a guardrail on top of it.
+    </li>
+    <li>
+      <strong>Write checks.</strong> The server should reject <code>INSERT</code>,{" "}
+      <code>UPDATE</code>, <code>DELETE</code>, <code>DROP</code> and multi-statement queries before
+      they reach the database.
+    </li>
+    <li>
+      <strong>Limits.</strong> Row caps and query timeouts stop one question from pulling a whole
+      table or holding a production server. DB MCP returns 100 rows by default, 1000 at most, and
+      stops a query after 10 seconds unless you raise the limit.
+    </li>
+    <li>
+      <strong>Credentials.</strong> Passwords and connection strings should be encrypted at rest,
+      not kept in plain text in a config file.
+    </li>
+    <li>
+      <strong>Sensitive data.</strong> Personal or payment columns should be masked or hidden before
+      the model sees them.
+    </li>
+  </ul>
+
+  <h2>Set one up</h2>
+  <p>
+    Create a read-only database role, add the connection to your server, and register the server
+    with your AI client. The steps for each client are in the{" "}
+    <a href="/connect-claude-to-database/">guide to connecting Claude and Cursor to a database</a>.
+    For engine-specific setup, see the guides for <a href="/postgresql-mcp-server/">PostgreSQL</a>,{" "}
+    <a href="/mysql-mcp-server/">MySQL</a>, <a href="/mongodb-mcp-server/">MongoDB</a>,{" "}
+    <a href="/sqlite-mcp-server/">SQLite</a> and <a href="/redshift-mcp-server/">Redshift</a>.
+  </p>
+
+  <h2>Choosing one</h2>
+  <p>
+    Before you connect any server to real data, check how it blocks writes, where it stores
+    credentials, how it reaches the network, whether it masks sensitive columns, how much data each
+    call returns, and how much setup it needs. The{" "}
+    <a href="/best-mcp-tools-for-databases/">guide to choosing a database MCP server</a> goes
+    through each check and shows how DB MCP handles it.
+  </p>
+
+  <h2>Frequently asked questions</h2>
+  <div class="faq">
+    {faqs.map((f, i) => (
+      <details open={i === 0}>
+        <summary>{f.q}</summary>
+        <p>{f.a}</p>
+      </details>
+    ))}
+  </div>
+</Article>

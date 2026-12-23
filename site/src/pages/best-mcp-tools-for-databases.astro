@@ -4,20 +4,24 @@ import { REPO } from "../data/site";
 
 const faqs = [
   {
+    q: "What is a database MCP server?",
+    a: "A database MCP server is a program that exposes database operations, such as listing tables and running read queries, as tools that an AI client can call through the Model Context Protocol. It decides which databases the agent can reach, whether it can write, and where credentials are stored.",
+  },
+  {
     q: "Is a read-only mode enough to keep data safe?",
-    a: "It is a useful guardrail, but it is not a permission boundary. Enforce read-only access in the database itself with a user that only has SELECT privileges, then let the tool add its own checks on top.",
+    a: "It is a useful guardrail, but it is not a permission boundary. DB MCP rejects write statements before they reach the database, and you should also connect with a user that only has SELECT privileges. The database then enforces read-only access itself.",
   },
   {
-    q: "Can one MCP server connect to several databases?",
-    a: "Many can. Command-line servers and config-driven toolkits usually take several connections through a configuration file. DB MCP lets you add as many connections as you need, each with an environment label such as dev, test, staging or prod.",
+    q: "Can DB MCP connect to several databases?",
+    a: "Yes. Add as many connections as you need, each with an environment label such as dev, test, staging or prod, so the agent and you can tell them apart.",
   },
   {
-    q: "Do these tools work with Claude and Cursor?",
-    a: "Most MCP database tools work with any client that speaks MCP, including Claude Code, Claude Desktop, Cursor and VS Code. Check each tool's setup notes for the client you use. DB MCP writes the client configuration for you.",
+    q: "Which AI tools work with DB MCP?",
+    a: "DB MCP writes the configuration for Claude Desktop, Cursor, VS Code, Windsurf, LM Studio and OpenCode. For other clients, including Claude Code, it shows a snippet to copy. Any client that speaks MCP over HTTP can connect.",
   },
   {
-    q: "Are older example MCP database servers safe for production?",
-    a: "Usually not. Example servers are often archived or unmaintained, and their documentation may say they are not production-ready. Use a maintained tool, and read its security notes before you connect it to real data.",
+    q: "Can I use DB MCP with production data?",
+    a: "Yes, with precautions. Use a read-only database user, point reads at a replica where you can, and hide tables that hold secrets. DB MCP also caps rows and response size and stops slow queries, so one question cannot pull a whole table.",
   },
 ];
 
@@ -33,141 +37,145 @@ const faqJsonLd = {
 ---
 
 <Article
-  title="Best MCP Tools for Databases (2026): How to Choose"
-  description="Compare the best MCP tools for databases: desktop apps, CLI servers and config-based toolkits, with read-only guardrails and multiple connections."
+  title="How to Choose a Database MCP Server (2026)"
+  description="Choosing a database MCP server? Check read-only access, credentials, masking, limits and setup, and see how DB MCP handles each one on your own computer."
   kicker="Guide"
-  heading="Best MCP tools for databases"
-  updated="2026-12-03"
+  heading="How to choose a database MCP server"
+  updated="2026-12-24"
 >
   <Fragment slot="head">
     <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
   </Fragment>
 
   <p>
-    An MCP database tool is a server that lets an AI client such as Claude, Cursor or VS Code list
-    your tables and run queries. The tool you choose decides what the agent can see, what it can
-    change, and where your database credentials are stored.
+    A database MCP server lets an AI client such as Claude, Cursor or VS Code list your tables and
+    run queries through the Model Context Protocol (MCP). Before you connect one to real data, check
+    six things: how it stops writes, where it keeps credentials, how it reaches the network, how it
+    handles sensitive columns, how much data it returns, and how much setup it needs.
   </p>
   <p>
-    This guide compares the kinds of tool developers ask about most. We make DB MCP, so it is one of
-    the rows below. The comparison describes how each kind of tool is usually built. Check the
-    documentation of any specific tool before you rely on it.
+    This guide explains each check and shows how DB MCP handles it. We make DB MCP, so read the
+    table below as a description of our product, and test it on a non-production database before you
+    trust it.
   </p>
 
-  <h2>What to check before you connect an agent</h2>
-  <ul>
-    <li>
-      <strong>Read-only access.</strong> The database user is the real boundary. A read-only mode in
-      the tool helps, but it is a guardrail rather than a permission boundary. Use a
-      least-privilege, read-only database user.
-    </li>
-    <li>
-      <strong>Credentials.</strong> Find out where the password or connection string is stored, and
-      whether it is encrypted.
-    </li>
-    <li>
-      <strong>Multiple connections.</strong> Can one server reach dev, test, staging and prod, with
-      each connection clearly labelled?
-    </li>
-    <li>
-      <strong>Sensitive data.</strong> Can the tool hide or mask personal data before the model sees
-      it?
-    </li>
-    <li>
-      <strong>Setup effort.</strong> A desktop app, one command, or a configuration file you have to
-      maintain.
-    </li>
-  </ul>
-
-  <h2>The main options</h2>
-  <p>
-    Four options come up most often. They solve different problems, so the right one depends on who
-    uses it.
-  </p>
-
+  <h2>The checklist, and how DB MCP handles each item</h2>
   <div class="table-wrap">
     <table>
       <thead>
         <tr>
-          <th scope="col">Kind of tool</th>
-          <th scope="col">Best for</th>
-          <th scope="col">Setup</th>
-          <th scope="col">Databases</th>
-          <th scope="col">Multiple connections</th>
-          <th scope="col">Read-only and privacy</th>
+          <th scope="col">What to check</th>
+          <th scope="col">Why it matters</th>
+          <th scope="col">How DB MCP handles it</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td>DB MCP (desktop app)</td>
+          <td>Write protection</td>
+          <td>An agent should not be able to change or drop data by accident</td>
           <td>
-            Developers who want a visual app, credentials in the OS keychain and masking of personal
-            data
-          </td>
-          <td>Install the app, add connections, then use the one-click client setup</td>
-          <td>PostgreSQL, MySQL, SQLite, Amazon Redshift, MongoDB</td>
-          <td>Yes. Each connection has an environment label</td>
-          <td>Write statements are rejected. A privacy policy masks or blocks sensitive columns</td>
-        </tr>
-        <tr>
-          <td>Command-line MCP servers</td>
-          <td>Developers who work in a terminal, or who run a shared server in a container</td>
-          <td>Run a package or container with a connection string or a configuration file</td>
-          <td>Usually PostgreSQL, MySQL and SQLite, varying by server</td>
-          <td>Often yes, through a configuration file</td>
-          <td>
-            Read-only mode is usually a setting. Masking is less common, so check the documentation
+            Write statements such as INSERT, UPDATE, DELETE and DROP, and multi-statement queries,
+            are rejected before they reach the database. Use a read-only database user as well
           </td>
         </tr>
         <tr>
-          <td>Config-driven toolkits</td>
+          <td>Credentials</td>
+          <td>Passwords and connection strings are the keys to your data</td>
           <td>
-            Teams that want reviewed, purpose-built tools, such as "find a customer by email",
-            rather than generic SQL
+            Encrypted with AES-256-GCM. The key lives in the macOS Keychain, Windows Credential
+            Manager or the Linux Secret Service, with a 0600 file as fallback
           </td>
-          <td>A binary or container, plus a file that describes data sources and tools</td>
-          <td>Many, including cloud-hosted databases</td>
-          <td>Yes. Each data source is listed in the file</td>
-          <td>Depends on the tools you write</td>
         </tr>
         <tr>
-          <td>Example or archived servers</td>
-          <td>Learning how MCP servers are built</td>
-          <td>Command line</td>
-          <td>Varies</td>
-          <td>Rarely a focus</td>
-          <td>Often archived or unmaintained. Treat as example code, not production software</td>
+          <td>Network exposure</td>
+          <td>A local server should not be reachable from other computers or from web pages</td>
+          <td>
+            Listens on 127.0.0.1 only. It checks the Host header to block DNS rebinding, and rejects
+            requests that carry a browser Origin
+          </td>
+        </tr>
+        <tr>
+          <td>Sensitive data</td>
+          <td>Personal, payment and identity columns should not reach the model in plain text</td>
+          <td>
+            Sensitive values are masked by category, such as ******** for passwords and tokens,
+            ****1234 for card numbers, and ****89 for national IDs. Hidden tables are left out of
+            schema results and rejected in queries
+          </td>
+        </tr>
+        <tr>
+          <td>Size of results</td>
+          <td>One question should not pull a whole table or hold a production server</td>
+          <td>
+            100 rows by default and 1000 at most. Responses are capped at 1 MB by default. Queries
+            stop after 10 seconds by default, up to 120 seconds if you raise the limit
+          </td>
+        </tr>
+        <tr>
+          <td>Setup</td>
+          <td>Hand-edited config files are easy to get wrong</td>
+          <td>
+            A desktop app with one-click configuration for Claude Desktop, Cursor, VS Code,
+            Windsurf, LM Studio and OpenCode, and a copy-ready snippet for other clients
+          </td>
         </tr>
       </tbody>
     </table>
   </div>
 
-  <h2>Which one should you pick?</h2>
+  <h2>Databases DB MCP connects to</h2>
   <ul>
     <li>
-      <strong>DB MCP</strong> if you want a desktop app with a visual interface, credentials in your
-      OS keychain, connections labelled by environment, and masking of personal data. There is no
-      configuration file to maintain.
+      <strong>PostgreSQL</strong>, including hosted services such as Supabase, Neon and Amazon RDS.
     </li>
     <li>
-      <strong>A command-line server</strong> if you run tools from a terminal, in a container or on
-      a shared machine, and want a small set of tools in the agent's context.
+      <strong>MySQL and MariaDB</strong>, including MySQL-compatible hosts such as PlanetScale and
+      Amazon RDS.
     </li>
     <li>
-      <strong>A config-driven toolkit</strong> if you want purpose-built tools, such as "find a
-      customer by email", rather than generic SQL, or your data lives in cloud-hosted databases.
+      <strong>SQLite</strong>, for local database files.
     </li>
     <li>
-      <strong>Not example or archived servers</strong> for work that touches real data.
+      <strong>Amazon Redshift</strong>, over SSL.
+    </li>
+    <li>
+      <strong>MongoDB</strong>, including Atlas, self-hosted servers and Amazon DocumentDB.
+    </li>
+  </ul>
+  <p>
+    Each engine has its own guide with the read-only role to create:
+    <a href="/postgresql-mcp-server/">PostgreSQL</a>, <a href="/mysql-mcp-server/">MySQL</a>,
+    <a href="/mongodb-mcp-server/">MongoDB</a>, <a href="/sqlite-mcp-server/">SQLite</a> and
+    <a href="/redshift-mcp-server/">Redshift</a>.
+  </p>
+
+  <h2>What DB MCP does not do</h2>
+  <p>A good choice depends on the job, so here is where DB MCP is not the right fit:</p>
+  <ul>
+    <li>
+      <strong>Changing data or schema.</strong> DB MCP is read-only by design. If an agent must
+      write, use a tool built for that, with its own review steps.
+    </li>
+    <li>
+      <strong>Index advice and performance tuning.</strong> The agent can run EXPLAIN through the
+      read query tool, but DB MCP does not recommend indexes or run health checks.
+    </li>
+    <li>
+      <strong>Headless servers and CI.</strong> DB MCP is a desktop app for macOS, Windows and
+      Linux. It runs inside the app, and there is no Docker image.
+    </li>
+    <li>
+      <strong>Hosted access for a team.</strong> The MCP endpoint is for your own computer. There is
+      no shared or cloud version.
     </li>
   </ul>
 
   <p class="callout">
-    Whichever tool you use, connect with a read-only database user on every environment, and never
-    with a production admin account.
+    Whichever tool you choose, connect with a read-only database user on every environment, and
+    never with a production admin account.
   </p>
 
-  <h2>Set up any of these tools safely</h2>
+  <h2>Set up DB MCP safely</h2>
   <ul>
     <li>Create a read-only role for each environment, and grant it SELECT only.</li>
     <li>Hide tables that hold secrets, raw payment data or personal records from the agent.</li>
@@ -175,11 +183,14 @@ const faqJsonLd = {
     <li>Check what your AI client keeps in its logs and sends back to the model.</li>
   </ul>
   <p>
-    If you work across environments, see{" "}
+    Follow the <a href="/install/">installation guide</a> to get started, and read{" "}
+    <a href="/connect-claude-to-database/">how to connect Claude and Cursor to a database</a>. If
+    you work across environments, see{" "}
     <a href="/multiple-database-connections/">
       how to connect dev, test, staging and prod databases
     </a>
-    . To try DB MCP, follow the <a href="/install/">installation guide</a>. The source is on{" "}
+    . For the basics of the category, read{" "}
+    <a href="/database-mcp-server/">what a database MCP server is</a>. The source is on{" "}
     <a href={REPO} target="_blank" rel="noopener">
       GitHub
     </a>

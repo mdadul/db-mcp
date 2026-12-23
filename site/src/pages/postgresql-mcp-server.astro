@@ -33,7 +33,7 @@ const faqJsonLd = {
   description="Read-only PostgreSQL MCP server for Claude, Cursor and VS Code. Credentials stay encrypted on your computer, writes are blocked and sensitive data is masked."
   kicker="PostgreSQL"
   heading="PostgreSQL MCP server for AI agents"
-  updated="2026-12-11"
+  updated="2026-12-24"
 >
   <Fragment slot="head">
     <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
@@ -113,6 +113,13 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO db_mcp_reade
     <code>orders</code> to find the table. It checks the columns with <code>get_table_schema</code>
     and runs a <code>SELECT</code> with a <code>GROUP BY</code> and a row limit. DB MCP adds
     <code>LIMIT</code> when the query has none.
+  </p>
+
+  <h2>Related guides</h2>
+  <p>
+    Read <a href="/best-mcp-tools-for-databases/">how to choose a database MCP server</a> for the
+    checks that matter before you connect, or{" "}
+    <a href="/database-mcp-server/">what a database MCP server is</a> for the basics.
   </p>
 
   <h2>Frequently asked questions</h2>

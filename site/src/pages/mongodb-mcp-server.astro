@@ -32,7 +32,7 @@ const faqJsonLd = {
   description="Read-only MongoDB MCP server for Claude, Cursor and VS Code. Queries are checked before they run, unsafe operators are blocked and credentials stay local."
   kicker="MongoDB"
   heading="MongoDB MCP server for AI agents"
-  updated="2026-12-11"
+  updated="2026-12-24"
 >
   <Fragment slot="head">
     <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />
@@ -109,6 +109,13 @@ db.createUser({
       Sensitive fields come back masked, and hidden collections are left out of schema results.
     </li>
   </ul>
+
+  <h2>Related guides</h2>
+  <p>
+    Read <a href="/best-mcp-tools-for-databases/">how to choose a database MCP server</a> for the
+    checks that matter before you connect, or{" "}
+    <a href="/database-mcp-server/">what a database MCP server is</a> for the basics.
+  </p>
 
   <h2>Frequently asked questions</h2>
   <div class="faq">
