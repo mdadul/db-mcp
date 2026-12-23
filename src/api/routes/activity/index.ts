@@ -4,7 +4,7 @@ import { databaseConnections, queryLogs, toolCalls } from "@server/db/schema.ts"
 import { describeMcpClient } from "@server/mcp/clientCatalog.ts";
 import { PII_CATEGORIES, type PrivacyAuditSummary } from "@server/privacy/constants.ts";
 import { sanitizeToolArgs } from "@server/services/activitySanitizer.ts";
-import { and, count, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, lt, lte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 
 import { toCsv } from "./csv.ts";
@@ -110,13 +110,25 @@ function errorHint(error: string | null, status: string, privacyRejected = false
     : null;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The upper bound of `to`. A date-only value names a whole day (UTC), so it includes every row on
+ * that day. A timestamp is an exact bound.
+ */
+function upperBound(column: typeof queryLogs.createdAt | typeof toolCalls.createdAt, to: string) {
+  if (DATE_ONLY.test(to)) return lt(column, new Date(Date.parse(to) + DAY_MS));
+  return lte(column, new Date(to));
+}
+
 function dateBounds(
   column: typeof queryLogs.createdAt | typeof toolCalls.createdAt,
   filters: ActivityFilters,
 ) {
   return [
     ...(filters.from ? [gte(column, new Date(filters.from))] : []),
-    ...(filters.to ? [lte(column, new Date(filters.to))] : []),
+    ...(filters.to ? [upperBound(column, filters.to)] : []),
   ];
 }
 
