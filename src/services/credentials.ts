@@ -8,6 +8,8 @@
 
 const ALGORITHM = "AES-GCM";
 const KEY_BYTES = 32;
+const IV_BYTES = 12;
+const AUTH_TAG_BYTES = 16;
 
 export interface EncryptedPayload {
   iv: string; // 12-byte nonce, hex-encoded
@@ -33,14 +35,14 @@ async function importKey(hex: string): Promise<CryptoKey> {
 
 export async function encrypt(plaintext: string): Promise<EncryptedPayload> {
   const key = await importKey(getKeyHex());
-  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
   const encoded = new TextEncoder().encode(plaintext);
 
-  // AES-GCM output = ciphertext ‖ 16-byte auth tag
+  // AES-GCM output = ciphertext ‖ auth tag
   const raw = new Uint8Array(await crypto.subtle.encrypt({ name: ALGORITHM, iv }, key, encoded));
 
-  const ciphertext = raw.slice(0, raw.length - 16);
-  const tag = raw.slice(raw.length - 16);
+  const ciphertext = raw.slice(0, raw.length - AUTH_TAG_BYTES);
+  const tag = raw.slice(raw.length - AUTH_TAG_BYTES);
 
   return {
     iv: Buffer.from(iv).toString("hex"),

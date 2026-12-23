@@ -1,4 +1,4 @@
-import type { DbEngineType } from "@server/api/routes/databases/types.ts";
+import type { DbEngineType } from "@server/domain/dbEngine.ts";
 import { BadRequestError } from "@server/errors.ts";
 
 export function quoteIdentifier(value: string, engine: DbEngineType): string {

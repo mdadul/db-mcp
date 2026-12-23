@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { sanitizeQuery, sanitizeToolArgs } from "./logToolCall.ts";
+import { sanitizeQuery, sanitizeToolArgs } from "./activitySanitizer.ts";
 
 // Characterization tests: these pin what is stored in the activity log today. Cases marked
 // "current behaviour" are known imperfections; a fix should change the expected value on purpose.

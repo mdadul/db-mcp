@@ -5,6 +5,8 @@ import type { PiiCategory } from "./policy.ts";
 
 export const MASKED_OBJECT = "[MASKED]";
 export const FULLY_MASKED = "********";
+/** Hex characters kept from an HMAC digest when hashing a value. */
+const HASH_HEX_CHARS = 20;
 
 function maskWords(value: string): string {
   const words = value.trim().split(/\s+/).filter(Boolean);
@@ -89,7 +91,7 @@ function getHashKey(): Buffer {
 }
 
 export function hashString(value: string): string {
-  return `hmac:${createHmac("sha256", getHashKey()).update(value).digest("hex").slice(0, 20)}`;
+  return `hmac:${createHmac("sha256", getHashKey()).update(value).digest("hex").slice(0, HASH_HEX_CHARS)}`;
 }
 
 export function hashValue(value: unknown): unknown {

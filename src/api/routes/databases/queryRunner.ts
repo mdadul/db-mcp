@@ -1,0 +1,263 @@
+import { db } from "@server/db/client.ts";
+import { queryLogs } from "@server/db/schema.ts";
+import { BadRequestError } from "@server/errors.ts";
+import { quoteIdentifier } from "@server/query/identifiers.ts";
+import {
+  assertReadOnly,
+  injectLimit,
+  DEFAULT_ROW_LIMIT,
+  QUERY_TIMEOUT_MS,
+} from "@server/query/safety.ts";
+import { sanitizeQuery, sanitizeToolArgs } from "@server/services/activitySanitizer.ts";
+import { getExecutor } from "@server/services/connPool.ts";
+import { type DbConfig } from "@server/services/dbExecutor.ts";
+import { desc, eq } from "drizzle-orm";
+
+import { getTableSchemaApi } from "./schemaIntrospection.ts";
+import { findOrThrow, getEnabledExecutor, normalizeRows, sanitizeError } from "./shared.ts";
+import type {
+  StructuredQueryResult,
+  QueryLogItem,
+  DbEngineType,
+  BrowseRowsInput,
+  BrowseRowsResult,
+} from "./types.ts";
+
+export async function browseTableRows(
+  id: string,
+  tableName: string,
+  input: BrowseRowsInput,
+): Promise<BrowseRowsResult> {
+  const { row, executor } = await getEnabledExecutor(id);
+  const structure = await getTableSchemaApi(id, tableName, input.schema);
+  if (input.orderBy && !structure.columns.some((column) => column.name === input.orderBy))
+    throw new BadRequestError(
+      `Unknown order column "${input.orderBy}"`,
+      "Choose an orderBy column returned by the table schema endpoint.",
+    );
+  const startedAt = Date.now();
+  let rows: Record<string, unknown>[] = [];
+  let auditQuery = "";
+  try {
+    if (row.type === "mongodb") {
+      auditQuery = JSON.stringify({
+        op: "browse",
+        collection: tableName,
+        orderBy: input.orderBy,
+        direction: input.direction,
+        limit: input.limit + 1,
+        offset: input.offset,
+      });
+      rows = await executor.query<Record<string, unknown>>(auditQuery);
+    } else {
+      const table =
+        row.type === "sqlite"
+          ? quoteIdentifier(tableName, "sqlite")
+          : `${quoteIdentifier(structure.schema, row.type as DbEngineType)}.${quoteIdentifier(tableName, row.type as DbEngineType)}`;
+      const order = input.orderBy
+        ? ` ORDER BY ${quoteIdentifier(input.orderBy, row.type as DbEngineType)} ${input.direction.toUpperCase()}`
+        : "";
+      auditQuery = `SELECT * FROM ${table}${order} LIMIT ${input.limit + 1} OFFSET ${input.offset}`;
+      rows = await executor.query<Record<string, unknown>>(auditQuery);
+    }
+  } catch (error) {
+    const executionTimeMs = Date.now() - startedAt;
+    await db.insert(queryLogs).values({
+      databaseConnectionId: row.id,
+      query: auditQuery,
+      executionTimeMs,
+      rowCount: null,
+      status: "error",
+      error: sanitizeError(error),
+      source: "app",
+    });
+    throw new BadRequestError(
+      "Unable to browse table rows",
+      "Check the selected table, schema, and database permissions.",
+    );
+  }
+  const executionTimeMs = Date.now() - startedAt;
+  const hasMore = rows.length > input.limit;
+  const visibleRows = normalizeRows(rows.slice(0, input.limit));
+  const columns = structure.columns.map(({ name, dataType }) => ({ name, dataType }));
+  await db.insert(queryLogs).values({
+    databaseConnectionId: row.id,
+    query: auditQuery,
+    executionTimeMs,
+    rowCount: visibleRows.length,
+    status: "success",
+    source: "app",
+  });
+  return {
+    columns,
+    rows: visibleRows,
+    limit: input.limit,
+    offset: input.offset,
+    hasMore,
+    executionTimeMs,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Interactive Structured Query Execution
+// ---------------------------------------------------------------------------
+
+export async function executeQueryStructured(
+  id: string,
+  query: string,
+  limit?: number,
+  source: "mcp" | "app" = "app",
+): Promise<StructuredQueryResult> {
+  const row = await findOrThrow(id);
+  if (row.status !== "enabled") {
+    throw new BadRequestError(
+      `Database "${row.name}" is disabled`,
+      "Enable the connection before querying it.",
+    );
+  }
+
+  try {
+    assertReadOnly(query, row.type as DbEngineType);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Only read-only queries are allowed";
+    const hint =
+      row.type === "mongodb"
+        ? 'Use the read-only MongoDB JSON query shape: {"collection":"name","filter":{}}.'
+        : "Only SELECT, EXPLAIN, SHOW, and DESCRIBE statements are allowed. Write operations are blocked.";
+    await db.insert(queryLogs).values({
+      databaseConnectionId: row.id,
+      query: row.type === "mongodb" ? (sanitizeToolArgs(query) ?? "") : sanitizeQuery(query),
+      executionTimeMs: 0,
+      rowCount: null,
+      status: "blocked",
+      error: message,
+      source,
+    });
+    return {
+      success: false,
+      executionTimeMs: 0,
+      rowCount: 0,
+      columns: [],
+      rows: [],
+      error: message,
+      truncated: false,
+      hint,
+    };
+  }
+
+  const effectiveLimit = limit ?? DEFAULT_ROW_LIMIT;
+  const requestedLimit = effectiveLimit + 1;
+  const finalQuery = injectLimit(query, requestedLimit, row.type as DbEngineType).replace(
+    /\bLIMIT\s+(\d+)\b/i,
+    (_match, count: string) => `LIMIT ${Math.min(Number(count), requestedLimit)}`,
+  );
+  const executor = await getExecutor(row.id, row as DbConfig);
+
+  const start = Date.now();
+  let status: "success" | "error" = "success";
+  let error: string | null = null;
+  let rows: Record<string, unknown>[] = [];
+  let columns: { name: string }[] = [];
+  let truncated = false;
+  let hint: string | null = null;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    const rawRows = await Promise.race([
+      executor.query<Record<string, unknown>>(finalQuery),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new Error(`Query timed out after ${QUERY_TIMEOUT_MS / 1000}s`)),
+          QUERY_TIMEOUT_MS,
+        );
+      }),
+    ]);
+
+    const fetchedRows = Array.isArray(rawRows) ? normalizeRows(rawRows) : [];
+    truncated = fetchedRows.length > effectiveLimit;
+    rows = fetchedRows.slice(0, effectiveLimit);
+    const [firstRow] = rows;
+    if (firstRow) {
+      columns = Object.keys(firstRow).map((name) => ({ name }));
+    }
+  } catch (err) {
+    status = "error";
+    error = err instanceof Error ? err.message : String(err);
+    hint = error.toLowerCase().includes("timeout")
+      ? "The query exceeded the execution time limit. Narrow the query with filters or a smaller result set."
+      : /syntax|parse error|near .*error/i.test(error)
+        ? "Check the SQL syntax for this database engine and try the query again."
+        : "Check the referenced table and column names. Use the schema endpoints to inspect the database.";
+  }
+  if (timeout) clearTimeout(timeout);
+
+  const executionTimeMs = Date.now() - start;
+
+  // Audit log
+  await db
+    .insert(queryLogs)
+    .values({
+      databaseConnectionId: row.id,
+      // Same redaction as tool-call args: literals can contain secrets.
+      // MongoDB queries are JSON, so keep their structure and redact sensitive keys.
+      query:
+        row.type === "mongodb" ? (sanitizeToolArgs(finalQuery) ?? "") : sanitizeQuery(finalQuery),
+      executionTimeMs,
+      rowCount: status === "success" ? rows.length : null,
+      status,
+      error,
+      source,
+    })
+    .catch((err) =>
+      console.error(
+        "Failed to persist query audit log",
+        err instanceof Error ? err.message : "unknown error",
+      ),
+    );
+
+  return {
+    success: status === "success",
+    executionTimeMs,
+    rowCount: rows.length,
+    columns,
+    rows,
+    error,
+    truncated,
+    hint:
+      hint ??
+      (truncated
+        ? `Results capped at ${effectiveLimit} rows. Add a WHERE clause or explicit LIMIT to narrow the results.`
+        : null),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Audit Query Logs
+// ---------------------------------------------------------------------------
+
+export async function getDatabaseLogs(id: string, limit = 50): Promise<QueryLogItem[]> {
+  await findOrThrow(id);
+  const rows = await db
+    .select()
+    .from(queryLogs)
+    .where(eq(queryLogs.databaseConnectionId, id))
+    .orderBy(desc(queryLogs.createdAt))
+    .limit(limit);
+
+  return rows.map((r) => ({
+    id: r.id,
+    databaseConnectionId: r.databaseConnectionId,
+    query: r.query,
+    executionTimeMs: r.executionTimeMs,
+    rowCount: r.rowCount,
+    status: r.status,
+    error: r.error,
+    source: r.source as "mcp" | "app",
+    createdAt: r.createdAt.toISOString(),
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// MCP-facing query execution lives in src/privacy/protectedQuery.ts: every result an AI
+// client receives goes through the privacy engine there.
+// ---------------------------------------------------------------------------

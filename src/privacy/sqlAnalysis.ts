@@ -1,10 +1,12 @@
-import type { DbEngineType } from "@server/api/routes/databases/types.ts";
+import type { DbEngineType } from "@server/domain/dbEngine.ts";
 import mysqlParser from "node-sql-parser/build/mysql.js";
 import postgresParser from "node-sql-parser/build/postgresql.js";
 import redshiftParser from "node-sql-parser/build/redshift.js";
 import sqliteParser from "node-sql-parser/build/sqlite.js";
 
+import { analyzeMongoQuery } from "./mongoAnalysis.ts";
 import { categoryAction, PII_CATEGORIES, scansValues, type PrivacyPolicy } from "./policy.ts";
+import { EMPTY_ANALYSIS, hiddenTableFailure, type QueryAnalysis } from "./queryAnalysis.ts";
 import {
   ALLOW,
   decideColumn,
@@ -53,35 +55,11 @@ function parserFor(engine: Exclude<DbEngineType, "mongodb">): {
   return { parser, database: dialect.database };
 }
 
-export type QueryAnalysis =
-  | {
-      ok: true;
-      /** False when the dialect parser could not read the query (allowed outside Strict). */
-      parsed: boolean;
-      /** Decision per output position of the top-level SELECT; null when `*` makes positions unknown. */
-      positional: ColumnDecision[] | null;
-      /** Output names (aliases or column names) computed from sensitive columns anywhere in the query. */
-      derived: Map<string, ColumnDecision>;
-      /** Base tables referenced anywhere in the query. */
-      tables: string[];
-    }
-  | { ok: false; error: string; hint: string };
-
-const EMPTY_ANALYSIS: QueryAnalysis = {
-  ok: true,
-  parsed: false,
-  positional: null,
-  derived: new Map(),
-  tables: [],
-};
-
 /** EXPLAIN [ANALYZE] [VERBOSE] [(options)] wraps a query that still reads (and with ANALYZE runs) it. */
 const EXPLAIN_PREFIX =
   /^\s*EXPLAIN\b(?:\s*\([^)]*\))?(?:\s+(?:ANALYZE|ANALYSE|VERBOSE|EXTENDED|PARTITIONS|QUERY\s+PLAN|FORMAT\s*=\s*\w+))*\s+/i;
 const METADATA_STATEMENT = /^\s*(?:SHOW|DESCRIBE|DESC)\b/i;
 const SHOW_TABLES_STATEMENT = /^\s*SHOW\s+(?:FULL\s+)?TABLES\b/i;
-const HIDDEN_TABLE_ERROR = "The query references a table that is not available to AI clients.";
-const HIDDEN_TABLE_HINT = "Use get_database_schema to list the tables you can query.";
 
 type AstNode = Record<string, unknown>;
 
@@ -546,10 +524,6 @@ function strictParseFailure(): QueryAnalysis {
   };
 }
 
-function hiddenTableFailure(): QueryAnalysis {
-  return { ok: false, error: HIDDEN_TABLE_ERROR, hint: HIDDEN_TABLE_HINT };
-}
-
 function metadataReferencesHiddenTable(query: string, hiddenTables: readonly string[]): boolean {
   if (SHOW_TABLES_STATEMENT.test(query)) return true;
   const identifiers = query.match(/`(?:``|[^`])+`|"(?:""|[^"])+"|[A-Za-z_$][\w$]*/g) ?? [];
@@ -673,78 +647,6 @@ export function analyzeSqlQuery(
     derived: second.derived,
     tables: [...second.tables],
   };
-}
-
-// ---------------------------------------------------------------------------
-// MongoDB: field paths referenced by filter and sort.
-// ---------------------------------------------------------------------------
-
-function collectMongoPaths(value: unknown, prefix: string | null, paths: Set<string>): void {
-  if (Array.isArray(value)) {
-    for (const item of value) collectMongoPaths(item, prefix, paths);
-    return;
-  }
-  if (typeof value === "string" && value.startsWith("$") && !value.startsWith("$$")) {
-    // Aggregation-style field reference inside $expr: "$profile.email"
-    paths.add(value.slice(1));
-    return;
-  }
-  if (!isNode(value)) return;
-  for (const [key, child] of Object.entries(value)) {
-    if (key.startsWith("$")) {
-      collectMongoPaths(child, prefix, paths);
-    } else {
-      const path = prefix ? `${prefix}.${key}` : key;
-      paths.add(path);
-      collectMongoPaths(child, path, paths);
-    }
-  }
-}
-
-/** Rejects MongoDB filters and sorts that test or order by blocked fields. */
-export function analyzeMongoQuery(query: string, policy: PrivacyPolicy): QueryAnalysis {
-  let dsl: AstNode;
-  try {
-    const parsed = JSON.parse(query) as unknown;
-    if (!isNode(parsed)) return EMPTY_ANALYSIS;
-    dsl = parsed;
-  } catch {
-    return EMPTY_ANALYSIS;
-  }
-  const collection = typeof dsl.collection === "string" ? dsl.collection : "";
-  if (policy.hiddenTables.some((table) => tableMatches(table, collection)))
-    return hiddenTableFailure();
-  const paths = new Set<string>();
-  collectMongoPaths(dsl.filter, null, paths);
-  collectMongoPaths(dsl.sort, null, paths);
-  const decisionsForPath = (path: string) => {
-    const direct = decideColumn(policy, [collection], path);
-    if (direct.reason === "rule" && direct.action === "allow") return direct;
-    const decisions = [direct];
-    // A dotted path is also checked by its last key, so profile.password is caught.
-    const lastKey = path.slice(path.lastIndexOf(".") + 1);
-    if (lastKey !== path) decisions.push(decideColumn(policy, [collection], lastKey));
-    return strongest(decisions);
-  };
-  const blocked = [...paths].filter((path) => decisionsForPath(path).action === "block");
-  if (blocked.length > 0) {
-    return {
-      ok: false,
-      error: `The query filters or sorts on blocked field(s) ${blocked.map((p) => `"${p}"`).join(", ")}. The global privacy policy does not let AI clients use them.`,
-      hint: "Remove these fields from filter and sort. If access is needed, ask the user to change the field rule in DB MCP.",
-    };
-  }
-  const restricted = policy.restrictMaskedColumns
-    ? [...paths].filter((path) => ["mask", "hash"].includes(decisionsForPath(path).action))
-    : [];
-  if (restricted.length > 0) {
-    return {
-      ok: false,
-      error: `The query filters or sorts on masked or hashed field(s) ${restricted.map((path) => `"${path}"`).join(", ")}. AI clients may read masked or hashed fields, but may not filter or sort on them.`,
-      hint: 'Remove these fields from filter and sort, or turn off "Restrict masked columns" in DB MCP if needed.',
-    };
-  }
-  return EMPTY_ANALYSIS;
 }
 
 export function analyzeQuery(

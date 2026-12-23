@@ -3,7 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { Context, MiddlewareHandler, Next } from "hono";
 
 /** Origins the Tauri desktop shell serves the bundled UI from. */
-export const BUILTIN_ALLOWED_ORIGINS: readonly string[] = [
+const BUILTIN_ALLOWED_ORIGINS: readonly string[] = [
   "tauri://localhost",
   "http://tauri.localhost",
   "https://tauri.localhost",

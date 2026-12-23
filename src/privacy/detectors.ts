@@ -385,9 +385,6 @@ export const VALUE_DETECTORS: readonly ValueDetector[] = [
   },
 ];
 
-/** Categories with a value detector. Others rely on column names and rules. */
-export const VALUE_DETECTABLE = new Set<PiiCategory>(VALUE_DETECTORS.map((d) => d.category));
-
 /** Classifies a whole value, for choosing a mask format. */
 export function detectCategoryByValue(value: string): PiiCategory | null {
   for (const detector of VALUE_DETECTORS) {

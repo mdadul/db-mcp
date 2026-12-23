@@ -6,6 +6,9 @@ import { Hono } from "hono";
 
 import { dailyStatsQuerySchema } from "./schema.ts";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const STATS_WINDOW_DAYS = 30;
+
 export const statsRoutes = new Hono()
   .get("/daily", zValidator("query", dailyStatsQuerySchema), async (c) => {
     const { days, source } = c.req.valid("query");
@@ -90,7 +93,7 @@ export const statsRoutes = new Hono()
     return c.json({ days: daily });
   })
   .get("/", async (c) => {
-    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000); // last 30 days
+    const since = new Date(Date.now() - STATS_WINDOW_DAYS * DAY_MS);
 
     const [toolTotals, queryStats, perDb] = await Promise.all([
       // Tool call counts by tool name
@@ -136,7 +139,7 @@ export const statsRoutes = new Hono()
     const totalToolCalls = toolTotals.reduce((s, r) => s + r.total, 0);
 
     return c.json({
-      windowDays: 30,
+      windowDays: STATS_WINDOW_DAYS,
       totalToolCalls,
       byTool: toolTotals,
       queries: queryStats[0] ?? { total: 0, success: 0, errors: 0, avgMs: null, totalRows: 0 },

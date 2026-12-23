@@ -6,7 +6,7 @@ import {
   capRowCount,
   injectLimit,
   maskNonCode,
-  MAX_ROWS,
+  DEFAULT_ROW_LIMIT,
   totalCountQuery,
 } from "./safety.ts";
 
@@ -62,7 +62,7 @@ describe("injectLimit", () => {
 
   test("appends default LIMIT to a plain SELECT", () => {
     const result = injectLimit("SELECT * FROM users");
-    assert.equal(result, `SELECT * FROM users LIMIT ${MAX_ROWS}`);
+    assert.equal(result, `SELECT * FROM users LIMIT ${DEFAULT_ROW_LIMIT}`);
   });
 
   test("respects a custom limit argument", () => {

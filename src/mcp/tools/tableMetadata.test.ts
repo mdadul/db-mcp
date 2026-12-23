@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { DbEngineType } from "@server/api/routes/databases/types.ts";
+import type { DbEngineType } from "@server/domain/dbEngine.ts";
 import type { DbExecutor } from "@server/services/dbExecutor.ts";
 
 import { readMetadata } from "./tableMetadata.ts";

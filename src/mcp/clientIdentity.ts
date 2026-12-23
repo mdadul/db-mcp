@@ -23,6 +23,7 @@ export interface McpClientIdentity {
 
 const MAX_NAME_LENGTH = 64;
 const MAX_VERSION_LENGTH = 32;
+const MAX_SESSION_ID_LENGTH = 512;
 const SESSION_PREFIX = "c1";
 
 const storage = new AsyncLocalStorage<McpClientIdentity | null>();
@@ -44,7 +45,7 @@ function clean(value: unknown, maxLength: number): string | null {
   return text ? text.slice(0, maxLength) : null;
 }
 
-export function normalizeClient(name: unknown, version: unknown): McpClientIdentity | null {
+function normalizeClient(name: unknown, version: unknown): McpClientIdentity | null {
   const cleanName = clean(name, MAX_NAME_LENGTH);
   return cleanName ? { name: cleanName, version: clean(version, MAX_VERSION_LENGTH) } : null;
 }
@@ -56,7 +57,7 @@ export function encodeSessionId(client: McpClientIdentity): string {
 }
 
 export function decodeSessionId(sessionId: string | null): McpClientIdentity | null {
-  if (!sessionId || sessionId.length > 512) return null;
+  if (!sessionId || sessionId.length > MAX_SESSION_ID_LENGTH) return null;
   const [prefix, , payload, ...rest] = sessionId.split(".");
   if (prefix !== SESSION_PREFIX || !payload || rest.length > 0) return null;
   try {

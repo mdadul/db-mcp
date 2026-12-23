@@ -1,4 +1,4 @@
-import type { DbEngineType } from "@server/api/routes/databases/types.ts";
+import type { DbEngineType } from "@server/domain/dbEngine.ts";
 
 // INTO catches write-capable SELECTs: PostgreSQL/Redshift `SELECT ... INTO new_table`
 // and MySQL `SELECT ... INTO OUTFILE/DUMPFILE/@var`. Like the other keywords it is
@@ -11,7 +11,7 @@ const WRITE_PATTERN =
 const READ_PATTERN = /^\s*(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|WITH)\b/i;
 
 export const QUERY_TIMEOUT_MS = 10_000;
-export const MAX_ROWS = 100;
+export const DEFAULT_ROW_LIMIT = 100;
 
 /** Engines that take SQL text. MongoDB queries are a JSON DSL and never reach the SQL helpers. */
 export type SqlEngine = Exclude<DbEngineType, "mongodb">;
@@ -237,7 +237,7 @@ export function capRowCount(query: string, cap: number, dbType: SqlEngine = "pos
  */
 export function injectLimit(
   query: string,
-  limit: number = MAX_ROWS,
+  limit: number = DEFAULT_ROW_LIMIT,
   dbType: DbEngineType = "postgresql",
 ): string {
   if (dbType === "mongodb") {
