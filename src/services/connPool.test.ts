@@ -12,6 +12,11 @@ test("connection pool", async (t) => {
     await closeAll();
     await rm(directory, { recursive: true, force: true });
   });
+  // SQLite files are opened read-only and never created, so each fixture database must exist.
+  const Database = (await import("better-sqlite3")).default;
+  for (const name of ["a", "b", "c", "d", "race", "retry"]) {
+    new Database(join(directory, `${name}.sqlite`)).close();
+  }
 
   const config = (name: string): DbConfig => ({
     type: "sqlite",
