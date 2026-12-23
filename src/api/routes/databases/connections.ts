@@ -107,7 +107,7 @@ export async function updateDatabase(
     input.ssl !== undefined ||
     Boolean(input.password);
   if (connectionFieldChanged) {
-    removeConnection(id);
+    await removeConnection(id);
   }
 
   updates.updatedAt = new Date();
@@ -123,7 +123,7 @@ export async function updateDatabase(
 
 export async function deleteDatabase(id: string): Promise<void> {
   await findOrThrow(id); // 404 if not found
-  removeConnection(id);
+  await removeConnection(id);
   await db.delete(databaseConnections).where(eq(databaseConnections.id, id));
 }
 
