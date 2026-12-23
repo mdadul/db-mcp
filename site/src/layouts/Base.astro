@@ -3,13 +3,29 @@ import "@fontsource/instrument-serif/400.css";
 import "@fontsource/instrument-serif/400-italic.css";
 import "@fontsource-variable/inter";
 import "../styles/global.css";
+import { REPO } from "../data/site";
 
 interface Props {
   title: string;
   description: string;
+  /** Override for pages that must not be indexed, such as the 404 page. */
+  robots?: string;
 }
-const { title, description } = Astro.props;
+const { title, description, robots = "index, follow, max-image-preview:large" } = Astro.props;
 const canonicalUrl = new URL(Astro.url.pathname.replace(/\/?$/, "/"), Astro.site);
+const homeUrl = new URL("/", Astro.site).href;
+// Entity markup on every page, so search and answer engines can tie the brand to its site and repo.
+const siteJsonLd = [
+  {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: "DB MCP",
+    url: homeUrl,
+    logo: new URL("/apple-touch-icon.png", Astro.site).href,
+    sameAs: [REPO],
+  },
+  { "@context": "https://schema.org", "@type": "WebSite", name: "DB MCP", url: homeUrl },
+];
 // Rendered from og/og-image.html with `bun run og`.
 const socialImageUrl = new URL("/og-image.png", Astro.site);
 const socialImageAlt =
@@ -23,7 +39,7 @@ const socialImageAlt =
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="robots" content={robots} />
     <link rel="canonical" href={canonicalUrl} />
     <meta id="theme-color" name="theme-color" content="#f3efe6" />
     <script is:inline>
@@ -57,6 +73,9 @@ const socialImageAlt =
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={socialImageUrl} />
     <meta name="twitter:image:alt" content={socialImageAlt} />
+    {siteJsonLd.map((data) => (
+      <script type="application/ld+json" set:html={JSON.stringify(data)} />
+    ))}
     <slot name="head" />
   </head>
   <body>

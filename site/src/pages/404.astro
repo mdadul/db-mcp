@@ -1,0 +1,70 @@
+---
+import Base from "../layouts/Base.astro";
+import Nav from "../components/Nav.astro";
+import Footer from "../components/Footer.astro";
+import { INSTALL } from "../data/site";
+---
+
+<Base
+  title="Page not found · DB MCP"
+  description="This page does not exist. Go back to DB MCP or download the desktop app for read-only database access from AI agents."
+  robots="noindex, follow"
+>
+  <Nav />
+  <main class="missing">
+    <div class="container">
+      <p class="kicker">404</p>
+      <h1>Page not found</h1>
+      <p class="dek">The page you are looking for does not exist or has moved.</p>
+      <ul class="links">
+        <li>
+          <a href="/">Back to DB MCP</a>
+        </li>
+        <li>
+          <a href={INSTALL}>Install DB MCP</a>
+        </li>
+        <li>
+          <a href="/whats-new/">What's new</a>
+        </li>
+      </ul>
+    </div>
+  </main>
+  <Footer />
+</Base>
+
+<style>
+  .missing {
+    padding: 96px 0 128px;
+  }
+  .kicker {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--mut);
+  }
+  h1 {
+    margin: 18px 0 20px;
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: clamp(42px, 5.6vw, 72px);
+    line-height: 1;
+    letter-spacing: -0.025em;
+    color: var(--fg);
+  }
+  .dek {
+    font-size: 19px;
+    line-height: 1.55;
+    color: var(--fg-2);
+  }
+  .links {
+    display: grid;
+    gap: 12px;
+    margin: 36px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .links a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+</style>
