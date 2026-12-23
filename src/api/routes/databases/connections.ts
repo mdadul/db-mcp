@@ -1,5 +1,6 @@
 import { db } from "@server/db/client.ts";
 import { databaseConnections, queryLogs, toolCalls } from "@server/db/schema.ts";
+import { BadRequestError } from "@server/errors.ts";
 import { removeConnection } from "@server/services/connPool.ts";
 import { encrypt } from "@server/services/credentials.ts";
 import { eq, sql } from "drizzle-orm";
@@ -79,7 +80,13 @@ export async function updateDatabase(
   id: string,
   input: UpdateDatabaseInput,
 ): Promise<DatabaseConnection> {
-  await findOrThrow(id); // 404 if not found
+  const existing = await findOrThrow(id); // 404 if not found
+  if (input.type !== undefined && input.type !== existing.type) {
+    throw new BadRequestError(
+      "The database engine of an existing connection cannot be changed",
+      "Create a new connection for the other engine.",
+    );
+  }
 
   const updates: Partial<typeof databaseConnections.$inferInsert> = {};
 
