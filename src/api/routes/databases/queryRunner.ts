@@ -14,6 +14,7 @@ import {
 import { sanitizeQuery, sanitizeToolArgs } from "@server/services/activitySanitizer.ts";
 import { getExecutor } from "@server/services/connPool.ts";
 import { type DbConfig } from "@server/services/dbExecutor.ts";
+import { withQueryTimeout } from "@server/services/queryTimeout.ts";
 import { desc, eq } from "drizzle-orm";
 
 import { getTableSchemaApi } from "./schemaIntrospection.ts";
@@ -51,7 +52,10 @@ export async function browseTableRows(
         limit: input.limit + 1,
         offset: input.offset,
       });
-      rows = await executor.query<Record<string, unknown>>(auditQuery);
+      rows = await withQueryTimeout(
+        executor.query<Record<string, unknown>>(auditQuery),
+        QUERY_TIMEOUT_MS,
+      );
     } else {
       const table =
         row.type === "sqlite"
@@ -61,11 +65,14 @@ export async function browseTableRows(
         ? ` ORDER BY ${quoteIdentifier(input.orderBy, row.type as DbEngineType)} ${input.direction.toUpperCase()}`
         : "";
       auditQuery = `SELECT * FROM ${table}${order} LIMIT ${input.limit + 1} OFFSET ${input.offset}`;
-      rows = await executor.query<Record<string, unknown>>(auditQuery);
+      rows = await withQueryTimeout(
+        executor.query<Record<string, unknown>>(auditQuery),
+        QUERY_TIMEOUT_MS,
+      );
     }
   } catch (error) {
     const executionTimeMs = Date.now() - startedAt;
-    await db.insert(queryLogs).values({
+    await recordQueryLog({
       databaseConnectionId: row.id,
       query: auditQuery,
       executionTimeMs,
@@ -83,7 +90,7 @@ export async function browseTableRows(
   const hasMore = rows.length > input.limit;
   const visibleRows = normalizeRows(rows.slice(0, input.limit));
   const columns = structure.columns.map(({ name, dataType }) => ({ name, dataType }));
-  await db.insert(queryLogs).values({
+  await recordQueryLog({
     databaseConnectionId: row.id,
     query: auditQuery,
     executionTimeMs,
@@ -106,6 +113,21 @@ export async function browseTableRows(
 // ---------------------------------------------------------------------------
 
 /**
+ * Writes an activity-log row. A failed log write is reported but does not fail the query it
+ * describes, so the user never loses a result because the log was unavailable.
+ */
+async function recordQueryLog(values: typeof queryLogs.$inferInsert): Promise<void> {
+  try {
+    await db.insert(queryLogs).values(values);
+  } catch (err) {
+    console.error(
+      "[DB] could not write the query log",
+      err instanceof Error ? err.name : "unknown",
+    );
+  }
+}
+
+/**
  * Records a query that was refused before it ran, and returns the result the editor shows.
  * The text is logged with its literals redacted, like every other query.
  */
@@ -116,7 +138,7 @@ async function rejectQuery(
   message: string,
   hint: string,
 ): Promise<StructuredQueryResult> {
-  await db.insert(queryLogs).values({
+  await recordQueryLog({
     databaseConnectionId: row.id,
     query:
       row.type === "mongodb"
@@ -199,18 +221,12 @@ export async function executeQueryStructured(
   let columns: { name: string }[] = [];
   let truncated = false;
   let hint: string | null = null;
-  let timeout: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    const rawRows = await Promise.race([
+    const rawRows = await withQueryTimeout(
       executor.query<Record<string, unknown>>(finalQuery),
-      new Promise<never>((_, reject) => {
-        timeout = setTimeout(
-          () => reject(new Error(`Query timed out after ${QUERY_TIMEOUT_MS / 1000}s`)),
-          QUERY_TIMEOUT_MS,
-        );
-      }),
-    ]);
+      QUERY_TIMEOUT_MS,
+    );
 
     const fetchedRows = Array.isArray(rawRows) ? normalizeRows(rawRows) : [];
     truncated = fetchedRows.length > effectiveLimit;
@@ -228,7 +244,6 @@ export async function executeQueryStructured(
         ? "Check the SQL syntax for this database engine and try the query again."
         : "Check the referenced table and column names. Use the schema endpoints to inspect the database.";
   }
-  if (timeout) clearTimeout(timeout);
 
   const executionTimeMs = Date.now() - start;
 
