@@ -37,6 +37,21 @@ describe("schemaFallbackHint", () => {
     assert.match(schemaFallbackHint("postgresql", "o'brien"), /table_name = 'o''brien'/);
   });
 
+  test("only Redshift treats a dot as a schema separator; other engines keep the whole name", () => {
+    // The SQLite, MySQL and PostgreSQL metadata readers use the whole name, so the hint must too.
+    assert.match(schemaFallbackHint("sqlite", "orders.v2"), /SELECT \* FROM "orders\.v2" LIMIT 0/);
+    assert.match(schemaFallbackHint("postgresql", "orders.v2"), /table_name = 'orders\.v2'/);
+    assert.doesNotMatch(schemaFallbackHint("postgresql", "orders.v2"), /AND table_schema =/);
+  });
+
+  test("the SQL in a hint can be copied and run as written", () => {
+    for (const engine of ["mysql", "postgresql", "redshift"] as const) {
+      const hint = schemaFallbackHint(engine, "orders");
+      const sql = hint.slice(hint.indexOf("SELECT"));
+      assert.doesNotMatch(sql, /ordinal_position\.$/, engine);
+    }
+  });
+
   test("MySQL uses the current database; SQLite reads columns from an empty select", () => {
     assert.match(schemaFallbackHint("mysql", "orders"), /table_schema = DATABASE\(\)/);
     assert.match(schemaFallbackHint("sqlite", "orders"), /SELECT \* FROM "orders" LIMIT 0/);
