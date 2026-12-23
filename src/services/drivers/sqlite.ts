@@ -11,7 +11,7 @@ import type {
   DetailedResult,
   ResultField,
 } from "./executor.ts";
-import { describeDriverError } from "./executor.ts";
+import { rethrowDriverError } from "./executor.ts";
 
 const SQLITE_QUERY_WORKER_SOURCE = `
 const { createRequire } = require("node:module");
@@ -142,9 +142,7 @@ export async function createSqliteExecutor(config: DbConfig): Promise<DbExecutor
         const rows = params?.length ? stmt.all(...params) : stmt.all();
         return rows as T[];
       } catch (err) {
-        const { code, message } = describeDriverError(err);
-        console.error(`[DB] SQLite error [${code}]`);
-        throw new Error(`[${code}] ${message}`, { cause: err });
+        rethrowDriverError("SQLite", err);
       }
     },
     // better-sqlite3 is synchronous, so no timeout can interrupt it from this thread.
@@ -173,9 +171,7 @@ export async function createSqliteExecutor(config: DbConfig): Promise<DbExecutor
           : [];
         return { rows, fields };
       } catch (err) {
-        const { code, message } = describeDriverError(err);
-        console.error(`[DB] SQLite error [${code}]`);
-        throw new Error(`[${code}] ${message}`, { cause: err });
+        rethrowDriverError("SQLite", err);
       }
     },
     async close(): Promise<void> {

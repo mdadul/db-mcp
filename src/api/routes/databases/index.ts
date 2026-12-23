@@ -1,7 +1,6 @@
 import { zValidator } from "@hono/zod-validator";
 import { validationHook } from "@server/api/validation.ts";
 import { PrivacySettingsSchema, PRIVACY_MODES } from "@server/privacy/policy.ts";
-import { runProtectedQuery } from "@server/privacy/protectedQuery.ts";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -114,10 +113,7 @@ export const databaseRoutes = new Hono()
     zValidator("json", PrivacyPreviewSchema, validationHook),
     async (c) => {
       const { query, limit, policy } = c.req.valid("json");
-      const result = await runProtectedQuery(c.req.param("id"), query, limit, {
-        source: "app",
-        policy,
-      });
+      const result = await service.previewProtectedQuery(c.req.param("id"), query, limit, policy);
       return c.json({
         payload: result.payload,
         isError: result.isError,

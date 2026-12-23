@@ -1,4 +1,5 @@
 import type { DbEngineType } from "@server/domain/dbEngine.ts";
+import { LIMIT_BOUNDS } from "@server/privacy/constants.ts";
 
 // INTO catches write-capable SELECTs: PostgreSQL/Redshift `SELECT ... INTO new_table`
 // and MySQL `SELECT ... INTO OUTFILE/DUMPFILE/@var`. Like the other keywords it is
@@ -10,7 +11,9 @@ const WRITE_PATTERN =
 
 const READ_PATTERN = /^\s*(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|WITH)\b/i;
 
-export const QUERY_TIMEOUT_MS = 10_000;
+/** Statements that return rows, so a LIMIT can cap them. */
+export const ROW_RETURNING_STATEMENT = /^\s*(SELECT|WITH)\b/i;
+export const QUERY_TIMEOUT_MS = LIMIT_BOUNDS.timeoutMs.default;
 export const DEFAULT_ROW_LIMIT = 100;
 
 /** Engines that take SQL text. MongoDB queries are a JSON DSL and never reach the SQL helpers. */
@@ -250,7 +253,7 @@ export function injectLimit(
   if (/\bLIMIT\b/i.test(trimmed)) return trimmed;
   // WITH ... SELECT is a row-returning query too; without a LIMIT a large CTE
   // result is fetched in full before rows are capped.
-  if (/^\s*(SELECT|WITH)\b/i.test(trimmed)) return `${trimmed} LIMIT ${limit}`;
+  if (ROW_RETURNING_STATEMENT.test(trimmed)) return `${trimmed} LIMIT ${limit}`;
   return trimmed;
 }
 

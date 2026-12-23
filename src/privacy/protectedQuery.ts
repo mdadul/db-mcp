@@ -6,6 +6,7 @@ import {
   assertReadOnly,
   capRowCount,
   DEFAULT_ROW_LIMIT,
+  ROW_RETURNING_STATEMENT,
   totalCountQuery,
 } from "@server/query/safety.ts";
 import { findEnabledConnection, type EnabledConnection } from "@server/services/connections.ts";
@@ -88,7 +89,7 @@ function applyRowCap(query: string, cap: number, engine: DbEngineType): string {
     }
     return JSON.stringify(dsl);
   }
-  if (!/^\s*(SELECT|WITH)\b/i.test(query)) return query;
+  if (!ROW_RETURNING_STATEMENT.test(query)) return query;
   return capRowCount(query, cap, engine);
 }
 

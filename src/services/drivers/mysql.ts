@@ -3,7 +3,7 @@ import mysql from "mysql2/promise";
 import { decrypt } from "../credentials.ts";
 import type { EncryptedPayload } from "../credentials.ts";
 import type { DbConfig, DbExecutor, DetailedQueryOptions, DetailedResult } from "./executor.ts";
-import { describeDriverError } from "./executor.ts";
+import { rethrowDriverError } from "./executor.ts";
 
 /** MySQL error number for ER_UNKNOWN_SYSTEM_VARIABLE, raised by probing a variable the server lacks. */
 const MYSQL_UNKNOWN_VARIABLE_ERRNO = 1193;
@@ -40,9 +40,7 @@ export async function createMysqlExecutor(config: DbConfig): Promise<DbExecutor>
         const [rows] = await pool.query(sqlString, params);
         return Array.isArray(rows) ? (rows as T[]) : ([rows] as unknown as T[]);
       } catch (err) {
-        const { code, message } = describeDriverError(err);
-        console.error(`[DB] MySQL error [${code}]`);
-        throw new Error(`[${code}] ${message}`, { cause: err });
+        rethrowDriverError("MySQL", err);
       }
     },
     async queryDetailed<T = Record<string, unknown>>(
@@ -83,9 +81,7 @@ export async function createMysqlExecutor(config: DbConfig): Promise<DbExecutor>
           fields,
         };
       } catch (err) {
-        const { code, message } = describeDriverError(err);
-        console.error(`[DB] MySQL error [${code}]`);
-        throw new Error(`[${code}] ${message}`, { cause: err });
+        rethrowDriverError("MySQL", err);
       } finally {
         if (resetVariable) {
           try {

@@ -9,7 +9,7 @@ import type {
   DetailedResult,
   ResultField,
 } from "./executor.ts";
-import { describeDriverError } from "./executor.ts";
+import { rethrowDriverError } from "./executor.ts";
 
 export async function createPostgresExecutor(config: DbConfig): Promise<DbExecutor> {
   const payload: EncryptedPayload = JSON.parse(config.encryptedCredentials);
@@ -90,9 +90,7 @@ export async function createPostgresExecutor(config: DbConfig): Promise<DbExecut
         const result = await sql.unsafe<T[]>(sqlString);
         return Array.from(result);
       } catch (err) {
-        const { code, message } = describeDriverError(err);
-        console.error(`[DB] PostgreSQL error [${code}]`);
-        throw new Error(`[${code}] ${message}`, { cause: err });
+        rethrowDriverError("PostgreSQL", err);
       }
     },
     async queryDetailed<T = Record<string, unknown>>(
@@ -135,9 +133,7 @@ export async function createPostgresExecutor(config: DbConfig): Promise<DbExecut
         }
         return { rows, fields: await pgFields(columns) };
       } catch (err) {
-        const { code, message } = describeDriverError(err);
-        console.error(`[DB] PostgreSQL error [${code}]`);
-        throw new Error(`[${code}] ${message}`, { cause: err });
+        rethrowDriverError("PostgreSQL", err);
       }
     },
     async close(): Promise<void> {

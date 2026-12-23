@@ -1,6 +1,7 @@
 import { db } from "@server/db/client.ts";
 import { queryLogs } from "@server/db/schema.ts";
 import { BadRequestError } from "@server/errors.ts";
+import { runProtectedQuery, type ProtectedQueryOptions } from "@server/privacy/protectedQuery.ts";
 import { quoteIdentifier } from "@server/query/identifiers.ts";
 import {
   assertReadOnly,
@@ -261,3 +262,16 @@ export async function getDatabaseLogs(id: string, limit = 50): Promise<QueryLogI
 // MCP-facing query execution lives in src/privacy/protectedQuery.ts: every result an AI
 // client receives goes through the privacy engine there.
 // ---------------------------------------------------------------------------
+
+/**
+ * Runs a query through the same path as the MCP tool and returns what an AI client would receive,
+ * optionally under an unsaved policy.
+ */
+export function previewProtectedQuery(
+  databaseId: string,
+  query: string,
+  limit: number | undefined,
+  policy: ProtectedQueryOptions["policy"],
+) {
+  return runProtectedQuery(databaseId, query, limit, { source: "app", policy });
+}

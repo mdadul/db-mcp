@@ -17,6 +17,17 @@ function fieldsFromDocuments(collection: string, docs: Record<string, unknown>[]
   return [...names].map((name) => ({ name, table: collection, column: name }));
 }
 
+/** Documents read to show a sample of a collection. */
+const SAMPLE_DOCUMENT_LIMIT = 50;
+/** Sample size in the query workbench, which never returns more than this. */
+const WORKBENCH_SAMPLE_LIMIT = 50;
+/** A 50-row browse page plus one extra row, so the caller can tell whether more rows exist. */
+const BROWSE_DEFAULT_LIMIT = 51;
+/** The largest browse request, the 500-row page limit plus the same extra row. */
+const BROWSE_MAX_LIMIT = 501;
+/** Row limit for a query that does not set one. */
+const QUERY_DEFAULT_LIMIT = 100;
+
 export async function createMongoExecutor(config: DbConfig): Promise<DbExecutor> {
   const payload: EncryptedPayload = JSON.parse(config.encryptedCredentials);
   const password = await decrypt(payload);
@@ -98,7 +109,7 @@ export async function createMongoExecutor(config: DbConfig): Promise<DbExecutor>
         const docs = await targetCollection()
           .find({})
           .sort({ _id: -1 })
-          .limit(dsl.limit ?? 50)
+          .limit(dsl.limit ?? SAMPLE_DOCUMENT_LIMIT)
           .toArray();
         return docs.map((doc) => JSON.parse(JSON.stringify(doc))) as T[];
       }
@@ -107,7 +118,7 @@ export async function createMongoExecutor(config: DbConfig): Promise<DbExecutor>
         return (await targetCollection()
           .find({})
           .sort({ _id: -1 })
-          .limit(Math.min(dsl.limit ?? 50, 50))
+          .limit(Math.min(dsl.limit ?? WORKBENCH_SAMPLE_LIMIT, WORKBENCH_SAMPLE_LIMIT))
           .toArray()) as unknown as T[];
       }
 
@@ -115,7 +126,7 @@ export async function createMongoExecutor(config: DbConfig): Promise<DbExecutor>
         const cursor = targetCollection()
           .find({})
           .skip(Number((dsl as { offset?: number }).offset ?? 0))
-          .limit(Math.min(Number(dsl.limit ?? 51), 501));
+          .limit(Math.min(Number(dsl.limit ?? BROWSE_DEFAULT_LIMIT), BROWSE_MAX_LIMIT));
         if ((dsl as { orderBy?: string }).orderBy) {
           cursor.sort({
             [(dsl as { orderBy: string }).orderBy]:
@@ -127,7 +138,7 @@ export async function createMongoExecutor(config: DbConfig): Promise<DbExecutor>
 
       const cursor = targetCollection()
         .find(dsl.filter ?? {}, { projection: dsl.projection })
-        .limit(dsl.limit ?? 100);
+        .limit(dsl.limit ?? QUERY_DEFAULT_LIMIT);
       if (dsl.sort) cursor.sort(dsl.sort as [string, 1 | -1][] | Record<string, 1 | -1>);
       if (timeoutMs && timeoutMs > 0) cursor.maxTimeMS(timeoutMs);
 

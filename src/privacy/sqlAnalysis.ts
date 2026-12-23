@@ -5,7 +5,13 @@ import redshiftParser from "node-sql-parser/build/redshift.js";
 import sqliteParser from "node-sql-parser/build/sqlite.js";
 
 import { analyzeMongoQuery } from "./mongoAnalysis.ts";
-import { categoryAction, PII_CATEGORIES, scansValues, type PrivacyPolicy } from "./policy.ts";
+import {
+  categoryAction,
+  isMaskingAction,
+  PII_CATEGORIES,
+  scansValues,
+  type PrivacyPolicy,
+} from "./policy.ts";
 import { EMPTY_ANALYSIS, hiddenTableFailure, type QueryAnalysis } from "./queryAnalysis.ts";
 import {
   ALLOW,
@@ -132,10 +138,6 @@ function functionName(node: AstNode): string | null {
   return null;
 }
 
-function isMaskedAction(action: string | undefined): boolean {
-  return action === "mask" || action === "hash";
-}
-
 function isNode(value: unknown): value is AstNode {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -250,7 +252,7 @@ class Analyzer {
     }
     if (
       this.policy.restrictMaskedColumns &&
-      (decision.action === "mask" || decision.action === "hash") &&
+      isMaskingAction(decision.action) &&
       this.maskedColumnContext === "restricted"
     ) {
       this.restricted.push(qualifier ? `${qualifier}.${column}` : column);
@@ -292,10 +294,7 @@ class Analyzer {
         this.derived.get(name.toLowerCase()) ?? ALLOW,
       ]);
       if (decision.action === "block") this.blocked.push(name);
-      if (
-        this.policy.restrictMaskedColumns &&
-        (decision.action === "mask" || decision.action === "hash")
-      ) {
+      if (this.policy.restrictMaskedColumns && isMaskingAction(decision.action)) {
         this.restricted.push(name);
       }
     }
@@ -427,7 +426,7 @@ class Analyzer {
       if (index === null) continue;
       const action = decisions[index]?.action;
       if (action === "block") this.blocked.push(outputName(index));
-      else if (this.policy.restrictMaskedColumns && isMaskedAction(action))
+      else if (this.policy.restrictMaskedColumns && isMaskingAction(action))
         this.restricted.push(outputName(index));
     }
     const groupColumns =
@@ -476,7 +475,9 @@ class Analyzer {
       } else {
         const width = Math.max(...branches.map((branch) => branch.decisions.length));
         for (let index = 0; index < width; index += 1) {
-          const masked = branches.some((branch) => isMaskedAction(branch.decisions[index]?.action));
+          const masked = branches.some((branch) =>
+            isMaskingAction(branch.decisions[index]?.action),
+          );
           if (masked) {
             const name = branches.map((branch) => branch.names[index]).find(Boolean);
             this.restricted.push(name ?? `output column ${index + 1}`);
@@ -582,16 +583,14 @@ export function analyzeSqlQuery(
     // oxlint-disable-next-line eslint/no-underscore-dangle -- node-sql-parser links set operation branches through `_next`
     node = isNode(node._next) ? node._next : null;
   }
-  const analyzer = new Analyzer(
-    policy,
-    strict && (engine === "postgresql" || engine === "redshift"),
-  );
+  const detectWholeRow = strict && (engine === "postgresql" || engine === "redshift");
+  const analyzer = new Analyzer(policy, detectWholeRow);
   for (const node of outputSelects) analyzer.outputSelects.add(node);
   // Two passes: the first learns CTE and subquery aliases computed from sensitive columns, the
   // second applies them to references that appear before the alias is defined.
   analyzer.visit(root);
   const firstPassDerived = new Map(analyzer.derived);
-  const second = new Analyzer(policy, strict && (engine === "postgresql" || engine === "redshift"));
+  const second = new Analyzer(policy, detectWholeRow);
   for (const node of outputSelects) second.outputSelects.add(node);
   for (const [name, decision] of firstPassDerived) second.derived.set(name, decision);
 
@@ -661,9 +660,9 @@ export function analyzeQuery(
     policy.restrictMaskedColumns &&
     (PII_CATEGORIES.some((category) => {
       const action = categoryAction(policy, category);
-      return action === "mask" || action === "hash";
+      return isMaskingAction(action);
     }) ||
-      policy.columnRules.some((rule) => rule.action === "mask" || rule.action === "hash"));
+      policy.columnRules.some((rule) => isMaskingAction(rule.action)));
   if (engine === "mongodb")
     return anyBlock || anyMasked || policy.hiddenTables.length > 0
       ? analyzeMongoQuery(query, policy)

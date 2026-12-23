@@ -1,4 +1,4 @@
-import type { PrivacyPolicy } from "./policy.ts";
+import { isMaskingAction, type PrivacyPolicy } from "./policy.ts";
 import { EMPTY_ANALYSIS, hiddenTableFailure, type QueryAnalysis } from "./queryAnalysis.ts";
 import { decideColumn, strongest, tableMatches } from "./rules.ts";
 
@@ -66,7 +66,7 @@ export function analyzeMongoQuery(query: string, policy: PrivacyPolicy): QueryAn
     };
   }
   const restricted = policy.restrictMaskedColumns
-    ? [...paths].filter((path) => ["mask", "hash"].includes(decisionsForPath(path).action))
+    ? [...paths].filter((path) => isMaskingAction(decisionsForPath(path).action))
     : [];
   if (restricted.length > 0) {
     return {

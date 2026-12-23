@@ -109,6 +109,11 @@ export function actionRank(action: ColumnAction): number {
 }
 
 /** True when any category needs detection; Full mode without overrides skips scanning entirely. */
+/** True for the actions that hide a value's content: mask and hash. */
+export function isMaskingAction(action: string | undefined): boolean {
+  return action === "mask" || action === "hash";
+}
+
 export function scansValues(policy: PrivacyPolicy): boolean {
   return PII_CATEGORIES.some((category) => categoryAction(policy, category) !== "allow");
 }

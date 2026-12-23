@@ -1,5 +1,12 @@
 import type { DbEngineType } from "@server/domain/dbEngine.ts";
 
+/** Logs a driver failure without its row data, then rethrows it with the driver's code and message. */
+export function rethrowDriverError(label: string, err: unknown): never {
+  const { code, message } = describeDriverError(err);
+  console.error(`[DB] ${label} error [${code}]`);
+  throw new Error(`[${code}] ${message}`, { cause: err });
+}
+
 /** Reads a driver error's code and message without assuming its shape. */
 export function describeDriverError(err: unknown): { code: string; message: string } {
   const fields =
